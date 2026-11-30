@@ -1,0 +1,717 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="review-autoreload" content="1">
+<meta name="review-build" content="8">
+<title>code-graph · audit workspace — prototype</title>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #f6f8f8; --panel: #ffffff; --panel-2: #f1f5f5;
+    --line: #d3dedf; --line-soft: #e4ebec; --fg: #17211f; --muted: #52696b; --faint: #7d9395;
+    --accent: #0c8c7c; --accent-ink: #ffffff; --green: #1a7f37; --red: #cf222e; --amber: #9a6700;
+    --canvas-glow: #e4f1ef;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #0b1213; --panel: #101a1c; --panel-2: #142225;
+    --line: #233436; --line-soft: #1b2a2c; --fg: #e3ecec; --muted: #93a8aa; --faint: #6d8486;
+    --accent: #3fb6a8; --accent-ink: #06110f; --green: #2ea043; --red: #f85149; --amber: #d29922;
+    --canvas-glow: #112325;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 13px/1.5 ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+    display: flex; flex-direction: column;
+  }
+  .top {
+    display: flex; align-items: center; gap: 18px; padding: 12px 18px;
+    border-bottom: 1px solid var(--line); background: var(--panel);
+  }
+  .brand { display: flex; align-items: baseline; gap: 9px; white-space: nowrap; }
+  .logo { color: var(--accent); font-size: 15px; }
+  .brand b { font-size: 13px; font-weight: 650; letter-spacing: -.01em; }
+  .crumb { color: var(--faint); font-family: var(--mono); font-size: 11px; }
+  .modes { display: flex; gap: 4px; padding: 3px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); }
+  .tab {
+    height: 26px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent;
+    color: var(--muted); font: inherit; font-size: 12px; cursor: pointer;
+  }
+  .tab:hover { color: var(--fg); }
+  .tab.active { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  .table-note { padding: 6px 14px 2px; color: var(--faint); font-size: 10px; }
+  .panel-filter {
+    flex: none; width: 110px; height: 24px; padding: 0 8px;
+    border: 1px solid var(--line); border-radius: 6px;
+    background: var(--panel-2); color: var(--fg); font: inherit; font-family: var(--mono); font-size: 10.5px;
+  }
+  .panel-filter::placeholder { color: var(--faint); }
+  .themes { display: flex; gap: 3px; padding: 3px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); }
+  .theme {
+    height: 22px; padding: 0 9px; border: 0; border-radius: 5px; background: transparent;
+    color: var(--muted); font: inherit; font-size: 11px; cursor: pointer;
+  }
+  .theme:hover { color: var(--fg); }
+  .theme.active { background: var(--panel); color: var(--fg); box-shadow: inset 0 0 0 1px var(--line); font-weight: 600; }
+  .meta { margin-left: auto; color: var(--faint); font-family: var(--mono); font-size: 10.5px; white-space: nowrap; }
+
+  .grid {
+    flex: 1; min-height: 0; display: grid;
+    grid-template-columns: 300px minmax(0, 1fr) 340px; gap: 12px; padding: 14px 18px;
+  }
+  .panel {
+    min-height: 0; display: flex; flex-direction: column;
+    border: 1px solid var(--line); border-radius: 10px; background: var(--panel); overflow: hidden;
+  }
+  .panel-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 12px 14px; border-bottom: 1px solid var(--line-soft);
+  }
+  .panel-head h2 { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .01em; }
+  .panel-head .count { color: var(--faint); font-family: var(--mono); font-size: 10.5px; }
+  .hint { color: var(--faint); font-size: 10.5px; }
+
+  .rows { list-style: none; margin: 0; padding: 6px; overflow: auto; }
+  .row {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px;
+    padding: 9px 9px; border-radius: 7px; cursor: pointer;
+  }
+  .row:hover { background: var(--panel-2); }
+  .row.active { background: color-mix(in srgb, var(--accent) 12%, var(--panel-2)); box-shadow: inset 2px 0 0 var(--accent); }
+  .row .name {
+    font-family: var(--mono); font-size: 11.5px; color: var(--fg);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .row .name .cls { color: var(--faint); }
+  .row .kind {
+    justify-self: end; align-self: center; padding: 1px 7px; border-radius: 10px;
+    border: 1px solid var(--line); color: var(--muted); font-size: 9.5px; text-transform: lowercase;
+  }
+  .row .facts { grid-column: 1 / -1; display: flex; gap: 12px; color: var(--faint); font-family: var(--mono); font-size: 10px; }
+  .row .facts b { color: var(--muted); font-weight: 500; }
+  .delta.up { color: var(--green); }
+  .delta.down { color: var(--red); }
+  .delta.flat { color: var(--faint); }
+  .row.hidden { display: none; }
+
+  .canvas-wrap {
+    flex: 1; min-height: 0; position: relative;
+    background: radial-gradient(600px 320px at 50% 30%, var(--canvas-glow), var(--panel) 70%);
+  }
+  .view { position: absolute; inset: 0; display: none; padding: 10px; overflow: auto; }
+  .view.active { display: flex; flex-direction: column; gap: 6px; }
+  .path-flow, .impact-flow { flex: 1; min-height: 0; display: flex; gap: 18px; padding: 6px 4px 10px; }
+  .path-source {
+    flex: none; width: 250px; align-self: center; padding: 16px;
+    border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line));
+    border-radius: 10px; background: color-mix(in srgb, var(--accent) 7%, var(--panel-2));
+  }
+  .path-source .tag { color: var(--accent); font-size: 9.5px; text-transform: uppercase; letter-spacing: .08em; }
+  .path-source .name { margin-top: 8px; font-family: var(--mono); font-size: 11.5px; overflow-wrap: anywhere; }
+  .path-source .name .cls { color: var(--faint); }
+  .path-source .stat { margin-top: 10px; color: var(--muted); font-family: var(--mono); font-size: 10.5px; }
+  .path-lanes { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px; justify-content: center; }
+  .lane { padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: 9px; background: var(--panel-2); }
+  .lane-head { display: flex; align-items: center; gap: 7px; margin-bottom: 8px; color: var(--muted); font-size: 10.5px; }
+  .lane-head .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+  .lane-head .dot.muted { background: var(--line); }
+  .lane-head .chip { margin-left: auto; }
+  .callee {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+    width: 100%; margin-top: 6px; padding: 8px 10px;
+    border: 1px solid var(--line-soft); border-radius: 7px;
+    background: var(--panel); color: var(--fg); font: inherit; text-align: left; cursor: pointer;
+  }
+  .callee:hover { border-color: var(--accent); }
+  .callee.active { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--panel)); }
+  .callee .cname { font-family: var(--mono); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .callee .cname .cls { color: var(--faint); }
+  .callee .cmeta { flex: none; color: var(--faint); font-family: var(--mono); font-size: 10px; }
+  .callee.static { cursor: default; }
+  .callee.static:hover { border-color: var(--line-soft); }
+  .callee-empty { padding: 6px 2px; color: var(--faint); font-size: 10.5px; }
+  .compare { flex: 1; min-height: 0; }
+  .panel-head .titles { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+  .panel-sub {
+    color: var(--muted); font-size: 10.5px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; height: 100%; }
+  .compare .col { border: 1px solid var(--line-soft); border-radius: 8px; padding: 12px 14px; background: var(--panel-2); }
+  .compare h3 { margin: 0 0 2px; font-size: 11px; color: var(--muted); font-weight: 600; }
+  .compare .sha { font-family: var(--mono); font-size: 10px; color: var(--faint); margin-bottom: 12px; }
+  .compare dl { margin: 0; display: grid; grid-template-columns: 1fr auto; gap: 8px 14px; font-family: var(--mono); font-size: 11.5px; }
+  .compare dt { color: var(--muted); font-family: inherit; }
+  .compare dd { margin: 0; text-align: right; }
+  .compare dd b { color: var(--accent); font-weight: 600; }
+  .compare ul { margin: 12px 0 0; padding-left: 16px; color: var(--muted); font-family: var(--mono); font-size: 10.5px; }
+
+  .right { padding-bottom: 4px; }
+  .qname { margin: 14px 14px 0; font-family: var(--mono); font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
+  .qname .cls { color: var(--faint); }
+  .ins-summary {
+    margin: 10px 14px 0; color: var(--muted); font-size: 11.5px; line-height: 1.5;
+  }
+  .metrics {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 14px;
+    margin: 12px 14px 0; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: 8px;
+    background: var(--panel-2); font-family: var(--mono); font-size: 11px;
+  }
+  .metrics dt { color: var(--muted); display: flex; flex-direction: column; gap: 1px; }
+  .metrics dt .mhint { color: var(--faint); font-family: ui-sans-serif, system-ui, sans-serif; font-size: 9.5px; }
+  .metrics dd { margin: 0; text-align: right; }
+  .metrics dd b { color: var(--fg); font-weight: 600; }
+  .metrics dd .from { color: var(--faint); }
+  .signals { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 14px 0; }
+  .chip {
+    padding: 2px 9px; border-radius: 20px; border: 1px solid var(--line);
+    color: var(--muted); font-size: 10px;
+  }
+  .chip.warn { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 45%, var(--line)); }
+  .chip.good { color: var(--green); border-color: color-mix(in srgb, var(--green) 45%, var(--line)); }
+  .callers { margin: 14px 14px 0; overflow: auto; }
+  .callers h4 { margin: 0 0 8px; font-size: 10.5px; color: var(--faint); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+  .callers ul { list-style: none; margin: 0; padding: 0; }
+  .callers li {
+    display: flex; justify-content: space-between; gap: 10px; padding: 6px 0;
+    border-top: 1px solid var(--line-soft); font-family: var(--mono); font-size: 10.5px;
+  }
+  .callers li span:first-child { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .callers li span:last-child { color: var(--faint); white-space: nowrap; }
+
+  .status {
+    display: flex; gap: 22px; padding: 8px 18px; border-top: 1px solid var(--line);
+    background: var(--panel); color: var(--faint); font-family: var(--mono); font-size: 10px;
+  }
+  .status .accent { color: var(--accent); }
+
+  @media (max-width: 1080px) {
+    .grid { grid-template-columns: 260px minmax(0, 1fr); }
+    .right { grid-column: 1 / -1; max-height: 260px; }
+  }
+</style>
+</head>
+<body>
+<header class="top" data-el="topbar">
+  <div class="brand" data-el="brand">
+    <span class="logo">◉</span><b>code-graph</b>
+    <span class="crumb">application · head 80e33e1</span>
+  </div>
+  <nav class="modes" data-el="mode-tabs" role="tablist" aria-label="Режим">
+    <button class="tab active" data-mode="path" role="tab" aria-selected="true">Путь</button>
+    <button class="tab" data-mode="impact" role="tab">Влияние</button>
+    <button class="tab" data-mode="compare" role="tab">Сравнение</button>
+  </nav>
+  <div class="themes" data-el="theme-toggle" role="group" aria-label="Тема">
+    <button class="theme active" data-theme-choice="light">Светлая</button>
+    <button class="theme" data-theme-choice="dark">Тёмная</button>
+  </div>
+  <span class="meta" data-el="topbar-meta">32 изменённых · 3986 рёбер</span>
+</header>
+
+<main class="grid">
+  <section class="panel left" data-el="symbol-table">
+    <div class="panel-head" data-el="symbol-table-head">
+      <h2>Изменённые</h2>
+      <input class="panel-filter" data-el="symbol-filter" placeholder="фильтр…" aria-label="Фильтр символов">
+      <span class="count">32</span>
+    </div>
+    <div class="table-note" data-el="symbol-table-note">↓ вызывают · ↑ вызывает · +Δ с базой</div>
+    <ol class="rows" data-el="symbol-rows">
+      <li class="row active" data-el="row-require-active-user" data-symbol="requireActiveUser">
+        <span class="name"><span class="cls">AuthDomainService.</span>requireActiveUser</span>
+        <span class="kind">метод</span>
+        <span class="facts"><span>reach <b>9</b> <span class="delta up">+5</span></span><span>↓ <b>6</b></span><span>↑ <b>5</b></span></span>
+      </li>
+      <li class="row" data-el="row-assert-password-limit" data-symbol="assertPasswordWithinAttemptLimit">
+        <span class="name"><span class="cls">AuthDomainService.</span>assertPasswordWithinAttemptLimit</span>
+        <span class="kind">метод</span>
+        <span class="facts"><span>reach <b>3</b> <span class="delta flat">0</span></span><span>↓ <b>3</b></span><span>↑ <b>5</b> <span class="delta up">+3</span></span></span>
+      </li>
+      <li class="row" data-el="row-initiate-password-reset" data-symbol="initiatePasswordReset">
+        <span class="name"><span class="cls">AuthDomainService.</span>initiatePasswordReset</span>
+        <span class="kind">метод</span>
+        <span class="facts"><span>reach <b>32</b> <span class="delta up">+3</span></span><span>↓ <b>2</b></span><span>↑ <b>14</b></span></span>
+      </li>
+      <li class="row" data-el="row-start-2fa" data-symbol="start2faChallenge">
+        <span class="name"><span class="cls">AuthDomainService.</span>start2faChallenge</span>
+        <span class="kind">метод</span>
+        <span class="facts"><span>reach <b>19</b> <span class="delta up">+2</span></span><span>↓ <b>1</b></span><span>↑ <b>11</b></span></span>
+      </li>
+      <li class="row" data-el="row-find-by-email" data-symbol="findByEmail">
+        <span class="name"><span class="cls">UsersRepository.</span>findByEmail</span>
+        <span class="kind">метод</span>
+        <span class="facts"><span>reach <b>0</b> <span class="delta flat">0</span></span><span>↓ <b>14</b> <span class="delta up">+2</span></span><span>↑ <b>2</b></span></span>
+      </li>
+      <li class="row" data-el="row-mark-attempt" data-symbol="markAttempt">
+        <span class="name"><span class="cls">AttemptsRepository.</span>markAttempt</span>
+        <span class="kind">метод</span>
+        <span class="facts"><span>reach <b>0</b> <span class="delta flat">0</span></span><span>↓ <b>2</b></span><span>↑ <b>1</b></span></span>
+      </li>
+      <li class="row" data-el="row-clear-attempts" data-symbol="clearAttempts">
+        <span class="name"><span class="cls">AttemptsRepository.</span>clearAttempts</span>
+        <span class="kind">метод</span>
+        <span class="facts"><span>reach <b>0</b> <span class="delta flat">0</span></span><span>↓ <b>2</b></span><span>↑ <b>1</b></span></span>
+      </li>
+      <li class="row" data-el="row-auth-controller-update" data-symbol="updatePassword">
+        <span class="name"><span class="cls">AuthController.</span>updatePassword</span>
+        <span class="kind">маршрут</span>
+        <span class="facts"><span>reach <b>12</b> <span class="delta up">+2</span></span><span>↓ <b>0</b></span><span>↑ <b>7</b></span></span>
+      </li>
+    </ol>
+  </section>
+
+  <section class="panel center" data-el="graph-panel">
+    <div class="panel-head" data-el="graph-panel-head">
+      <div class="titles">
+        <h2 data-el="view-title">Путь · requireActiveUser</h2>
+        <span class="panel-sub" data-el="view-subtitle">3 новых вызова, 2 прежних</span>
+      </div>
+    </div>
+    <div class="canvas-wrap" data-el="graph-canvas">
+      <div class="view active" data-view="path" data-el="view-path">
+        <div class="path-flow" data-el="path-flow"></div>
+      </div>
+      <div class="view" data-view="impact" data-el="view-impact">
+        <div class="impact-flow" data-el="impact-flow"></div>
+      </div>
+      <div class="view" data-view="compare" data-el="view-compare">
+        <div class="compare">
+          <div class="col" data-el="compare-base">
+            <h3>База</h3><div class="sha">b77a2c87</div>
+            <dl>
+              <dt>вызывающих</dt><dd>2</dd>
+              <dt>нестабильность</dt><dd>0.71</dd>
+              <dt>достижимо функций</dt><dd>4</dd>
+              <dt>новые вызывающие</dt><dd>—</dd>
+            </dl>
+          </div>
+          <div class="col" data-el="compare-head">
+            <h3>Голова</h3><div class="sha">80e33e1</div>
+            <dl>
+              <dt>вызывающих</dt><dd><b>5</b></dd>
+              <dt>нестабильность</dt><dd><b>0.50</b></dd>
+              <dt>достижимо функций</dt><dd><b>9</b></dd>
+              <dt>новые вызывающие</dt><dd><b>3</b></dd>
+            </dl>
+            <ul>
+              <li>AuthController.changePassword</li>
+              <li>AdminUsersService.reset</li>
+              <li>ProfessorService.reset</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <aside class="panel right" data-el="inspector">
+    <div class="panel-head">
+      <h2>Инспектор</h2><span class="hint" data-el="inspector-kind">метод</span>
+    </div>
+    <h3 class="qname" data-el="inspector-qname"><span class="cls">AuthDomainService.</span>requireActiveUser</h3>
+    <p class="ins-summary" data-el="inspector-summary">Вызывающих: 5. Сам вызывает: 6. Достижимость: 4 → 9.</p>
+    <dl class="metrics" data-el="inspector-metrics">
+      <dt>reach</dt><dd><span class="from">4 →</span> <b>9</b></dd>
+      <dt>fan-in</dt><dd><b>5</b> <span class="from">(2 modules)</span></dd>
+      <dt>fan-out</dt><dd><b>6</b></dd>
+      <dt>instability</dt><dd><b>0.45</b></dd>
+      <dt>cyclomatic</dt><dd><b>7</b></dd>
+    </dl>
+    <div class="signals" data-el="inspector-signals">
+      <span class="chip good">gained callers</span>
+      <span class="chip">reach +5</span>
+    </div>
+    <div class="callers" data-el="inspector-callers">
+      <h4>Callers · <span data-count-callers>5</span></h4>
+      <ul>
+        <li><span>initiatePasswordReset</span><span>auth</span></li>
+        <li><span>start2faChallenge</span><span>auth</span></li>
+        <li><span>changePassword</span><span>auth</span></li>
+        <li><span>AdminUsersService.reset</span><span>admin</span></li>
+        <li><span>ProfessorService.reset</span><span>professor</span></li>
+      </ul>
+    </div>
+  </aside>
+</main>
+
+<footer class="status" data-el="statusbar">
+  <span>снимок 80e33e1 · только рёбра зависимостей</span>
+  <span>3986 рёбер · 3084 зависимости · 661 обвязка · 152 тестовых · 89 переопределений</span>
+  <span data-el="status-view">вид: <span class="accent">путь</span></span>
+</footer>
+
+<script>
+  const SYMBOLS = {
+    requireActiveUser: {
+      qname: ['AuthDomainService.', 'requireActiveUser'], kind: 'method',
+      rows: [['reach', '4 →', '9'], ['fan-in', '5', '(2 модуля)'], ['fan-out', '6'], ['instability', '0.45'], ['cyclomatic', '7']],
+      signals: [['good', 'появились вызывающие'], ['', 'reach +5']],
+      callers: [['initiatePasswordReset', 'auth'], ['start2faChallenge', 'auth'], ['changePassword', 'auth'], ['AdminUsersService.reset', 'admin'], ['ProfessorService.reset', 'professor']],
+    },
+    assertPasswordWithinAttemptLimit: {
+      qname: ['AuthDomainService.', 'assertPasswordWithinAttemptLimit'], kind: 'method',
+      rows: [['reach', '3', ''], ['fan-in', '2 →', '5'], ['fan-out', '5'], ['instability', '0.50'], ['cyclomatic', '6']],
+      signals: [['warn', 'узкое место'], ['good', 'появились вызывающие']],
+      callers: [['AuthController.changePassword', 'auth'], ['initiatePasswordReset', 'auth'], ['start2faChallenge', 'auth'], ['AdminUsersService.reset', 'admin'], ['ProfessorService.reset', 'professor']],
+    },
+    initiatePasswordReset: {
+      qname: ['AuthDomainService.', 'initiatePasswordReset'], kind: 'method',
+      rows: [['reach', '29 →', '32'], ['fan-in', '2'], ['fan-out', '14'], ['instability', '0.88'], ['cyclomatic', '9']],
+      signals: [['', 'reach +3']],
+      callers: [['changePassword', 'auth'], ['AuthController.forgotPassword', 'auth']],
+    },
+    start2faChallenge: {
+      qname: ['AuthDomainService.', 'start2faChallenge'], kind: 'method',
+      rows: [['reach', '17 →', '19'], ['fan-in', '1'], ['fan-out', '11'], ['instability', '0.92'], ['cyclomatic', '8']],
+      signals: [['', 'reach +2']],
+      callers: [['AuthController.start2fa', 'auth']],
+    },
+    findByEmail: {
+      qname: ['UsersRepository.', 'findByEmail'], kind: 'method',
+      rows: [['reach', '0'], ['fan-in', '12 →', '14'], ['fan-out', '2'], ['instability', '0.88'], ['cyclomatic', '1']],
+      signals: [['good', 'появились вызывающие']],
+      callers: [['requireActiveUser', 'auth'], ['initiatePasswordReset', 'auth'], ['AuthController.login', 'auth']],
+    },
+    markAttempt: {
+      qname: ['AttemptsRepository.', 'markAttempt'], kind: 'method',
+      rows: [['reach', '0'], ['fan-in', '2'], ['fan-out', '1'], ['instability', '0.33'], ['cyclomatic', '1']],
+      signals: [],
+      callers: [['requireActiveUser', 'auth'], ['assertPasswordWithinAttemptLimit', 'auth']],
+    },
+    clearAttempts: {
+      qname: ['AttemptsRepository.', 'clearAttempts'], kind: 'method',
+      rows: [['reach', '0'], ['fan-in', '2'], ['fan-out', '1'], ['instability', '0.33'], ['cyclomatic', '1']],
+      signals: [],
+      callers: [['requireActiveUser', 'auth'], ['assertPasswordWithinAttemptLimit', 'auth']],
+    },
+    updatePassword: {
+      qname: ['AuthController.', 'updatePassword'], kind: 'route',
+      rows: [['reach', '10 →', '12'], ['fan-in', '0'], ['fan-out', '7'], ['instability', '1.00'], ['cyclomatic', '4']],
+      signals: [['', 'reach +2']],
+      callers: [],
+    },
+  };
+
+  const METRIC_HINTS = {
+    reach: 'функций достижимо по вызовам',
+    'fan-in': 'сколько функций её вызывает',
+    'fan-out': 'сколько функций вызывает она',
+    instability: '0 — зовут все, 1 — зависит только сама',
+    cyclomatic: 'ветвей в теле функции',
+  };
+  const KIND_LABELS = { method: 'метод', route: 'маршрут' };
+  const MODE_LABELS = { path: 'Путь', impact: 'Влияние', compare: 'Сравнение' };
+  const STATUS_LABELS = { path: 'путь', impact: 'влияние', compare: 'сравнение' };
+
+  const CALLS = {
+    requireActiveUser: {
+      added: [['findByEmail', 'UsersRepository.', '14'], ['clearAttempts', 'AttemptsRepository.', '2'], ['markAttempt', 'AttemptsRepository.', '2']],
+      existing: [['initiatePasswordReset', 'AuthDomainService.', '2'], ['start2faChallenge', 'AuthDomainService.', '1']],
+    },
+    assertPasswordWithinAttemptLimit: {
+      added: [],
+      existing: [['markAttempt', 'AttemptsRepository.', '2'], ['findByEmail', 'UsersRepository.', '14']],
+    },
+    initiatePasswordReset: { added: [], existing: [['findByEmail', 'UsersRepository.', '14']] },
+    start2faChallenge: { added: [], existing: [['findByEmail', 'UsersRepository.', '14']] },
+    findByEmail: { added: [], existing: [] },
+    markAttempt: { added: [], existing: [] },
+    clearAttempts: { added: [], existing: [] },
+    updatePassword: {
+      added: [['requireActiveUser', 'AuthDomainService.', '5']],
+      existing: [['assertPasswordWithinAttemptLimit', 'AuthDomainService.', '5']],
+    },
+  };
+
+  const tabs = [...document.querySelectorAll('.tab')];
+  const views = [...document.querySelectorAll('.view')];
+  const rows = [...document.querySelectorAll('.row')];
+  const titleNode = document.querySelector('[data-el="view-title"]');
+  const statusView = document.querySelector('[data-el="status-view"]');
+  let mode = 'path';
+
+  const THEME_KEY = 'cg-theme';
+  const themeButtons = [...document.querySelectorAll('[data-theme-choice]')];
+  function setTheme(value) {
+    document.documentElement.dataset.theme = value;
+    try {
+      localStorage.setItem(THEME_KEY, value);
+    } catch {
+      /* private mode: the choice lives for this page only */
+    }
+    for (const button of themeButtons) {
+      const on = button.dataset.themeChoice === value;
+      button.classList.toggle('active', on);
+      button.setAttribute('aria-pressed', String(on));
+    }
+  }
+  setTheme(localStorage.getItem(THEME_KEY) || 'light');
+  for (const button of themeButtons) {
+    button.addEventListener('click', () => setTheme(button.dataset.themeChoice));
+  }
+
+  function rowStat(symbol, label) {
+    const row = symbol.rows.find((item) => item[0] === label);
+    return row ? row[1].replace(/\s*→$/, '') : '0';
+  }
+
+  function metricText(symbol, label) {
+    const row = symbol.rows.find((item) => item[0] === label);
+    if (!row) return '—';
+    return row[2] ? row[1] + ' ' + row[2] : row[1];
+  }
+
+  function summaryOf(symbol) {
+    return 'Вызывающих: ' + metricText(symbol, 'fan-in') + '. Сам вызывает: ' + metricText(symbol, 'fan-out') + '. Достижимость: ' + metricText(symbol, 'reach') + '.';
+  }
+
+  function buildLane(title, dotModifier, items) {
+    const lane = document.createElement('div');
+    lane.className = 'lane';
+    lane.dataset.el = dotModifier ? 'lane-existing' : 'lane-added';
+    const head = document.createElement('div');
+    head.className = 'lane-head';
+    const dot = document.createElement('span');
+    dot.className = 'dot' + (dotModifier ? ' ' + dotModifier : '');
+    head.append(dot, document.createTextNode(title));
+    lane.append(head);
+    if (!items.length) {
+      const empty = document.createElement('div');
+      empty.className = 'callee-empty';
+      empty.textContent = 'нет в этом изменении';
+      lane.append(empty);
+      return lane;
+    }
+    for (const [key, module, fanIn] of items) {
+      const button = document.createElement('button');
+      button.className = 'callee';
+      button.dataset.callee = key;
+      button.dataset.el = 'callee-' + key.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase());
+      const cname = document.createElement('span');
+      cname.className = 'cname';
+      const cls = document.createElement('span');
+      cls.className = 'cls';
+      cls.textContent = module;
+      cname.append(cls, document.createTextNode(key));
+      const meta = document.createElement('span');
+      meta.className = 'cmeta';
+      meta.textContent = 'вызывают: ' + fanIn;
+      button.append(cname, meta);
+      button.title = module + key;
+      button.addEventListener('click', () => renderInspector(key));
+      lane.append(button);
+    }
+    return lane;
+  }
+
+  function renderPath(name) {
+    const host = document.querySelector('[data-el="path-flow"]');
+    const symbol = SYMBOLS[name];
+    if (!host || !symbol) return;
+    const calls = CALLS[name] || { added: [], existing: [] };
+    host.innerHTML = '';
+    const source = document.createElement('div');
+    source.className = 'path-source';
+    source.dataset.el = 'path-source';
+    const tag = document.createElement('div');
+    tag.className = 'tag';
+    tag.textContent = 'изменён';
+    const qname = document.createElement('div');
+    qname.className = 'name';
+    const cls = document.createElement('span');
+    cls.className = 'cls';
+    cls.textContent = symbol.qname[0];
+    qname.append(cls, document.createTextNode(symbol.qname[1]));
+    const stat = document.createElement('div');
+    stat.className = 'stat';
+    stat.textContent = 'достижимо ' + rowStat(symbol, 'reach') + ' · вызывают ' + rowStat(symbol, 'fan-in');
+    source.append(tag, qname, stat);
+    const subtitle = document.querySelector('[data-el="view-subtitle"]');
+    if (subtitle) {
+      subtitle.textContent = calls.added.length + ' новых вызова, ' + calls.existing.length + ' прежних';
+    }
+    const lanes = document.createElement('div');
+    lanes.className = 'path-lanes';
+    lanes.append(
+      buildLane('Начал вызывать · ' + calls.added.length, '', calls.added),
+      buildLane('Уже вызывал · ' + calls.existing.length, 'muted', calls.existing),
+    );
+    host.append(source, lanes);
+  }
+
+  function renderImpact(name) {
+    const host = document.querySelector('[data-el="impact-flow"]');
+    const symbol = SYMBOLS[name];
+    if (!host || !symbol) return;
+    const callers = symbol.callers || [];
+    const modules = new Set(callers.map(([, module]) => module));
+    host.innerHTML = '';
+    const source = document.createElement('div');
+    source.className = 'path-source';
+    source.dataset.el = 'impact-source';
+    const tag = document.createElement('div');
+    tag.className = 'tag';
+    tag.textContent = 'вызывают';
+    const qname = document.createElement('div');
+    qname.className = 'name';
+    const cls = document.createElement('span');
+    cls.className = 'cls';
+    cls.textContent = symbol.qname[0];
+    qname.append(cls, document.createTextNode(symbol.qname[1]));
+    const stat = document.createElement('div');
+    stat.className = 'stat';
+    stat.textContent = 'вызывающих ' + callers.length + ' · нестабильность ' + rowStat(symbol, 'instability');
+    source.append(tag, qname, stat);
+    const subtitle = document.querySelector('[data-el="view-subtitle"]');
+    if (subtitle) subtitle.textContent = 'вызывающих: ' + callers.length + ' · модулей: ' + modules.size;
+    const lanes = document.createElement('div');
+    lanes.className = 'path-lanes';
+    const lane = document.createElement('div');
+    lane.className = 'lane';
+    lane.dataset.el = 'lane-callers';
+    const head = document.createElement('div');
+    head.className = 'lane-head';
+    const dot = document.createElement('span');
+    dot.className = 'dot';
+    head.append(dot, document.createTextNode('Вызывают его · ' + callers.length));
+    if (callers.length >= 3 && modules.size >= 2) {
+      const chip = document.createElement('span');
+      chip.className = 'chip warn';
+      chip.textContent = 'узкое место';
+      head.append(chip);
+    }
+    lane.append(head);
+    if (!callers.length) {
+      const empty = document.createElement('div');
+      empty.className = 'callee-empty';
+      empty.textContent = 'вызывающих нет';
+      lane.append(empty);
+    }
+    for (const [who, module] of callers) {
+      const row = document.createElement('div');
+      row.className = 'callee static';
+      const cname = document.createElement('span');
+      cname.className = 'cname';
+      cname.textContent = who;
+      const meta = document.createElement('span');
+      meta.className = 'cmeta';
+      meta.textContent = module;
+      row.append(cname, meta);
+      lane.append(row);
+    }
+    lanes.append(lane);
+    host.append(source, lanes);
+  }
+
+  function renderInspector(name) {
+    const symbol = SYMBOLS[name];
+    if (!symbol) return;
+    const qname = document.querySelector('[data-el="inspector-qname"]');
+    qname.innerHTML = '';
+    const cls = document.createElement('span');
+    cls.className = 'cls';
+    cls.textContent = symbol.qname[0];
+    qname.append(cls, document.createTextNode(symbol.qname[1]));
+    document.querySelector('[data-el="inspector-kind"]').textContent = KIND_LABELS[symbol.kind] || symbol.kind;
+    const summary = document.querySelector('[data-el="inspector-summary"]');
+    if (summary) summary.textContent = summaryOf(symbol);
+
+    const metrics = document.querySelector('[data-el="inspector-metrics"]');
+    metrics.innerHTML = '';
+    for (const [label, main, extra] of symbol.rows) {
+      const dt = document.createElement('dt');
+      dt.textContent = label;
+      if (METRIC_HINTS[label]) {
+        const mhint = document.createElement('span');
+        mhint.className = 'mhint';
+        mhint.textContent = METRIC_HINTS[label];
+        dt.append(mhint);
+      }
+      const dd = document.createElement('dd');
+      const b = document.createElement('b');
+      b.textContent = main;
+      dd.append(b);
+      if (extra) {
+        const span = document.createElement('span');
+        span.className = 'from';
+        span.textContent = ' ' + extra;
+        dd.append(span);
+      }
+      metrics.append(dt, dd);
+    }
+
+    const signals = document.querySelector('[data-el="inspector-signals"]');
+    signals.innerHTML = '';
+    for (const [kind, text] of symbol.signals) {
+      const chip = document.createElement('span');
+      chip.className = 'chip' + (kind ? ' ' + kind : '');
+      chip.textContent = text;
+      signals.append(chip);
+    }
+
+    const callers = document.querySelector('[data-el="inspector-callers"]');
+    callers.innerHTML = '';
+    const head = document.createElement('h4');
+    head.textContent = 'Вызывающие · ' + symbol.callers.length;
+    const list = document.createElement('ul');
+    for (const [who, module] of symbol.callers) {
+      const li = document.createElement('li');
+      const left = document.createElement('span');
+      left.textContent = who;
+      const right = document.createElement('span');
+      right.textContent = module;
+      li.append(left, right);
+      list.append(li);
+    }
+    callers.append(head, list);
+
+    rows.forEach((row) => row.classList.toggle('active', row.dataset.symbol === name));
+    if (mode === 'path') renderPath(name);
+    else if (mode === 'impact') renderImpact(name);
+    document.querySelectorAll('[data-callee]').forEach((button) => {
+      button.classList.toggle('active', button.dataset.callee === name);
+    });
+    titleNode.textContent = MODE_LABELS[mode] + ' · ' + symbol.qname[1];
+  }
+
+  function setMode(next) {
+    mode = next;
+    tabs.forEach((tab) => {
+      const on = tab.dataset.mode === next;
+      tab.classList.toggle('active', on);
+      tab.setAttribute('aria-selected', String(on));
+    });
+    views.forEach((view) => view.classList.toggle('active', view.dataset.view === next));
+    const subtitle = document.querySelector('[data-el="view-subtitle"]');
+    if (next === 'compare') subtitle.textContent = 'база b77a2c87 → голова 80e33e1';
+    statusView.innerHTML = 'вид: <span class="accent">' + STATUS_LABELS[next] + '</span>';
+    const active = document.querySelector('.row.active');
+    if (active) renderInspector(active.dataset.symbol);
+  }
+
+  tabs.forEach((tab) => tab.addEventListener('click', () => setMode(tab.dataset.mode)));
+  rows.forEach((row) => row.addEventListener('click', () => renderInspector(row.dataset.symbol)));
+  document.querySelectorAll('[data-callee]').forEach((button) => {
+    button.addEventListener('click', () => renderInspector(button.dataset.callee));
+  });
+
+  const search = document.querySelector('[data-el="symbol-filter"]');
+  search.addEventListener('input', () => {
+    const needle = search.value.trim().toLowerCase();
+    rows.forEach((row) => {
+      const name = (row.dataset.symbol + ' ' + row.textContent).toLowerCase();
+      row.classList.toggle('hidden', needle !== '' && !name.includes(needle));
+    });
+  });
+
+  renderInspector('requireActiveUser');
+</script>
+<script src="/review/harness.js"></script>
+</body>
+</html>

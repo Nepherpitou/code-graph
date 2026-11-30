@@ -4,6 +4,7 @@ analyze-targets/
 /web/node_modules/
 /web/dist/
 /graph.json
+/prototypes/review/feedback.jsonl
 .code-graph/
 *.db
 *.db-shm
