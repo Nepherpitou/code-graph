@@ -13,6 +13,8 @@ use crate::lsp::LspRange;
 use crate::source::ast::{byte_to_lsp, find_callable};
 use crate::source::SourceFile;
 
+use crate::graph::model::EdgeKind;
+
 use super::Builder;
 
 fn binding_name(node: Node, text: &str) -> Option<String> {
@@ -258,7 +260,7 @@ impl Builder {
                 continue;
             }
             let site = self.call_site(&callback.rel, callback.range);
-            self.add_edge(&callback.caller, &callback.target, site, false, true);
+            self.add_edge(&callback.caller, &callback.target, site, EdgeKind::Call, false, true);
         }
     }
 

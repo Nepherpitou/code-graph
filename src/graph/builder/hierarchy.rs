@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use futures::future::join_all;
 
+use crate::graph::model::EdgeKind;
 use crate::lsp::{CallHierarchyItem, LspClient, LspPosition, OutgoingCall};
 use crate::progress::Reporter;
 
@@ -90,7 +91,7 @@ impl Builder {
                 let rel = caller.rel.clone();
                 for range in &call.from_ranges {
                     let site = self.call_site(&rel, *range);
-                    self.add_edge(&input.id, &external_id, site, true, false);
+                    self.add_edge(&input.id, &external_id, site, EdgeKind::Call, true, false);
                 }
             }
             self.external_callees
@@ -128,7 +129,7 @@ impl Builder {
         };
         for range in &call.from_ranges {
             let site = self.call_site(&input.rel, *range);
-            self.add_edge(&input.id, &target, site, false, false);
+            self.add_edge(&input.id, &target, site, EdgeKind::Call, false, false);
         }
         if resolved.created_callable && !visited.contains(&target) {
             queue.push_back(target);

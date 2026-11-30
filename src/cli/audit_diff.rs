@@ -17,7 +17,7 @@ use crate::graph::{EdgeKind, GraphEdge, GraphNode, NodeKind};
 use crate::store::{GraphSummary, Store};
 
 use super::args::{AuditDiffArgs, AuditDiffOrder, AuditDiffStatus, AuditDiffView, AuditFormat};
-use super::audit_views::{self, ViewInput};
+use super::audit_views::{self, status_label, ViewInput};
 use super::audit::{
     analysis_options, fit, metric, metric_json, pad, parse_kind, print_json, snapshot_json,
 };
@@ -1152,15 +1152,6 @@ fn print_single_row(row: &NodeDiff, label: &str) {
         pad(&row.qname, 34),
         fit(&row.file, 44)
     );
-}
-
-fn status_label(status: DiffStatus) -> &'static str {
-    match status {
-        DiffStatus::Changed => "changed",
-        DiffStatus::Added => "added",
-        DiffStatus::Removed => "removed",
-        DiffStatus::Moved => "moved",
-    }
 }
 
 fn signed(value: f64) -> String {

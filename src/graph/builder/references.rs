@@ -105,7 +105,7 @@ impl Builder {
                             result_used: None,
                         };
                         if let Some(caller) = self.caller_in_file(&rel, location.range.start) {
-                            self.add_data_edge(&caller, &constant_id, site);
+                            self.add_edge(&caller, &constant_id, site, EdgeKind::Data, false, false);
                         } else if let Some(record) = self.records.get_mut(&constant_id) {
                             record.node.metrics.module_refs += 1;
                         }
@@ -185,7 +185,7 @@ impl Builder {
                         };
                         match self.caller_in_file(&rel, location.range.start) {
                             Some(caller) if caller != candidate_id => {
-                                self.add_edge(&caller, &candidate_id, site, false, true);
+                                self.add_edge(&caller, &candidate_id, site, EdgeKind::Call, false, true);
                             }
                             Some(_) => {}
                             None => {
