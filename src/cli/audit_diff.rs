@@ -668,30 +668,31 @@ fn paired_row(
     let old_set = MetricSet::from_node(old);
     let new_set = MetricSet::from_node(new);
     let delta = MetricDelta::between(&old_set, &new_set);
-    let mut flags = Vec::new();
-    if old.id != new.id {
-        flags.push("signature-changed");
-    }
-    if old.file != new.file {
-        flags.push("moved");
-    }
-    if !old.metrics.dead_code_candidate && new.metrics.dead_code_candidate {
-        flags.push("dead-code-started");
-    }
-    if old.metrics.dead_code_candidate && !new.metrics.dead_code_candidate {
-        flags.push("dead-code-ended");
-    }
-    if !old.metrics.in_cycle && new.metrics.in_cycle {
-        flags.push("cycle-entered");
-    }
-    if old.metrics.in_cycle && !new.metrics.in_cycle {
-        flags.push("cycle-left");
-    }
-    if delta.priority > 0.0 {
-        flags.push("priority-increased");
-    } else if delta.priority < 0.0 {
-        flags.push("priority-decreased");
-    }
+    let flags: Vec<&'static str> = [
+        (old.id != new.id, "signature-changed"),
+        (old.file != new.file, "moved"),
+        (
+            !old.metrics.dead_code_candidate && new.metrics.dead_code_candidate,
+            "dead-code-started",
+        ),
+        (
+            old.metrics.dead_code_candidate && !new.metrics.dead_code_candidate,
+            "dead-code-ended",
+        ),
+        (
+            !old.metrics.in_cycle && new.metrics.in_cycle,
+            "cycle-entered",
+        ),
+        (
+            old.metrics.in_cycle && !new.metrics.in_cycle,
+            "cycle-left",
+        ),
+        (delta.priority > 0.0, "priority-increased"),
+        (delta.priority < 0.0, "priority-decreased"),
+    ]
+    .into_iter()
+    .filter_map(|(present, flag)| present.then_some(flag))
+    .collect();
     if delta.is_zero() && flags.is_empty() {
         return None;
     }

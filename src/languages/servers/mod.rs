@@ -164,17 +164,11 @@ impl ServerKind {
         announce(&ctx, server);
         match profile.readiness {
             ReadinessPolicy::Immediate => Readiness::Ready,
-            ReadinessPolicy::Probe => {
-                if !probe_workspace_symbol(&ctx, 3).await {
-                    return Readiness::TimedOut {
-                        pending: vec!["workspace symbols".to_string()],
-                    };
-                }
-                Readiness::Ready
-            }
-            ReadinessPolicy::Titles(titles) => {
-                if let Waiting::TimedOut(pending) = wait_titles(&ctx, titles).await {
-                    return Readiness::TimedOut { pending };
+            ReadinessPolicy::Probe | ReadinessPolicy::Titles(_) => {
+                if let ReadinessPolicy::Titles(titles) = profile.readiness {
+                    if let Waiting::TimedOut(pending) = wait_titles(&ctx, titles).await {
+                        return Readiness::TimedOut { pending };
+                    }
                 }
                 if !probe_workspace_symbol(&ctx, 3).await {
                     return Readiness::TimedOut {

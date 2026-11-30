@@ -41,15 +41,8 @@ async fn gather_references(
 }
 
 impl Builder {
-    pub(crate) async fn crawl_constants(
-        &mut self,
-        client: &LspClient,
-        max_constants: usize,
-        is_rust: bool,
-        reporter: &Reporter,
-    ) {
-        let constants: Vec<(String, String, LspPosition)> = self
-            .order
+    fn data_constants(&self) -> Vec<ConstantSite> {
+        self.order
             .iter()
             .filter_map(|id| {
                 self.records.get(id).and_then(|record| {
@@ -60,7 +53,76 @@ impl Builder {
                     }
                 })
             })
-            .collect();
+            .collect()
+    }
+
+    fn constant_declaration(&self, constant_id: &str, rel: &str, location: &Location) -> bool {
+        let declaration = self
+            .records
+            .get(constant_id)
+            .map(|record| record.selection.start)
+            .unwrap_or_default();
+        let declaration_rel = self
+            .records
+            .get(constant_id)
+            .map(|record| record.rel.as_str())
+            .unwrap_or("");
+        let start = location.range.start;
+        rel == declaration_rel
+            && start.line == declaration.line
+            && start.character == declaration.character
+    }
+
+    fn attach_constant_reference(
+        &mut self,
+        constant_id: &str,
+        rel: &str,
+        location: &Location,
+    ) {
+        let site = CallSite {
+            file: rel.to_string(),
+            line: location.range.start.line + 1,
+            character: location.range.start.character,
+            result_used: None,
+        };
+        if let Some(caller) = self.caller_in_file(rel, location.range.start) {
+            self.add_edge(&caller, constant_id, site, EdgeKind::Data, false, false);
+        } else if let Some(record) = self.records.get_mut(constant_id) {
+            record.node.metrics.module_refs += 1;
+        }
+    }
+
+    fn apply_constant_result(
+        &mut self,
+        constant_id: &str,
+        result: std::result::Result<Vec<Location>, String>,
+    ) {
+        match result {
+            Ok(locations) => {
+                for location in locations {
+                    let Some(rel) = self.to_relative(&location.uri) else {
+                        continue;
+                    };
+                    if self.constant_declaration(constant_id, &rel, &location) {
+                        continue;
+                    }
+                    self.attach_constant_reference(constant_id, &rel, &location);
+                }
+            }
+            Err(error) => self
+                .warnings
+                .push(format!("references failed for {constant_id}: {error}")),
+        }
+    }
+
+    pub(crate) async fn crawl_constants(
+        &mut self,
+        client: &LspClient,
+        max_constants: usize,
+        is_rust: bool,
+        reporter: &Reporter,
+    ) {
+        let constants = self.data_constants();
         let (total_constants, constants) = bounded_constants(constants, max_constants);
         self.constants_crawled = constants.len();
         if constants.len() < total_constants {
@@ -76,62 +138,22 @@ impl Builder {
         let references = gather_references(client, constants, is_rust).await;
 
         for (constant_id, result) in references {
-            match result {
-                Ok(locations) => {
-                    for location in locations {
-                        let Some(rel) = self.to_relative(&location.uri) else {
-                            continue;
-                        };
-                        let declaration = self
-                            .records
-                            .get(&constant_id)
-                            .map(|record| record.selection.start)
-                            .unwrap_or_default();
-                        let declaration_rel = self
-                            .records
-                            .get(&constant_id)
-                            .map(|record| record.rel.as_str())
-                            .unwrap_or("");
-                        if rel == declaration_rel
-                            && location.range.start.line == declaration.line
-                            && location.range.start.character == declaration.character
-                        {
-                            continue;
-                        }
-                        let site = CallSite {
-                            file: rel.clone(),
-                            line: location.range.start.line + 1,
-                            character: location.range.start.character,
-                            result_used: None,
-                        };
-                        if let Some(caller) = self.caller_in_file(&rel, location.range.start) {
-                            self.add_edge(&caller, &constant_id, site, EdgeKind::Data, false, false);
-                        } else if let Some(record) = self.records.get_mut(&constant_id) {
-                            record.node.metrics.module_refs += 1;
-                        }
-                    }
-                }
-                Err(error) => self
-                    .warnings
-                    .push(format!("references failed for {constant_id}: {error}")),
-            }
+            self.apply_constant_result(&constant_id, result);
         }
     }
 
-    pub(crate) async fn fallback_references(
-        &mut self,
-        client: &LspClient,
-        is_rust: bool,
-        reporter: &Reporter,
-    ) {
+    fn call_in_counts(&self) -> HashMap<String, u32> {
         let mut incoming: HashMap<String, u32> = HashMap::new();
         for edge in self.edges.values() {
             if edge.kind == EdgeKind::Call && !edge.external {
                 *incoming.entry(edge.target.clone()).or_default() += 1;
             }
         }
-        let candidates: Vec<(String, String, LspPosition)> = self
-            .order
+        incoming
+    }
+
+    fn fallback_candidates(&self, incoming: &HashMap<String, u32>) -> Vec<ConstantSite> {
+        self.order
             .iter()
             .filter_map(|id| {
                 self.records.get(id).and_then(|record| {
@@ -145,7 +167,72 @@ impl Builder {
                     }
                 })
             })
-            .collect();
+            .collect()
+    }
+
+    fn fallback_site(&self, rel: &str, location: &Location) -> CallSite {
+        let used = self.sources.get(rel).and_then(|source| {
+            source.tree.as_ref().and_then(|tree| {
+                result_used_at(tree, &source.text, self.adapter, location.range.start)
+            })
+        });
+        CallSite {
+            file: rel.to_string(),
+            line: location.range.start.line + 1,
+            character: location.range.start.character,
+            result_used: used,
+        }
+    }
+
+    fn attach_reference(
+        &mut self,
+        candidate_id: &str,
+        rel: &str,
+        start: LspPosition,
+        site: CallSite,
+    ) {
+        match self.caller_in_file(rel, start) {
+            Some(caller) if caller != candidate_id => {
+                self.add_edge(&caller, candidate_id, site, EdgeKind::Call, false, true);
+            }
+            Some(_) => {}
+            None => {
+                if let Some(record) = self.records.get_mut(candidate_id) {
+                    record.node.metrics.module_refs += 1;
+                }
+            }
+        }
+    }
+
+    fn apply_fallback_result(
+        &mut self,
+        candidate_id: &str,
+        result: std::result::Result<Vec<Location>, String>,
+    ) {
+        match result {
+            Ok(locations) => {
+                for location in locations {
+                    let Some(rel) = self.to_relative(&location.uri) else {
+                        continue;
+                    };
+                    let site = self.fallback_site(&rel, &location);
+                    self.attach_reference(candidate_id, &rel, location.range.start, site);
+                }
+            }
+            Err(error) => self.warnings.push(format!(
+                "references fallback failed for {candidate_id}: {error}"
+            )),
+        }
+    }
+
+    pub(crate) async fn fallback_references(
+        &mut self,
+        client: &LspClient,
+        is_rust: bool,
+        reporter: &Reporter,
+    ) {
+        let incoming = self.call_in_counts();
+        let candidates = self.fallback_candidates(&incoming);
         if candidates.is_empty() {
             return;
         }
@@ -159,47 +246,7 @@ impl Builder {
         let references = gather_references(client, candidates, is_rust).await;
 
         for (candidate_id, result) in references {
-            match result {
-                Ok(locations) => {
-                    for location in locations {
-                        let Some(rel) = self.to_relative(&location.uri) else {
-                            continue;
-                        };
-                        let site = {
-                            let used = self.sources.get(&rel).and_then(|source| {
-                                source.tree.as_ref().and_then(|tree| {
-                                    result_used_at(
-                                        tree,
-                                        &source.text,
-                                        self.adapter,
-                                        location.range.start,
-                                    )
-                                })
-                            });
-                            CallSite {
-                                file: rel.clone(),
-                                line: location.range.start.line + 1,
-                                character: location.range.start.character,
-                                result_used: used,
-                            }
-                        };
-                        match self.caller_in_file(&rel, location.range.start) {
-                            Some(caller) if caller != candidate_id => {
-                                self.add_edge(&caller, &candidate_id, site, EdgeKind::Call, false, true);
-                            }
-                            Some(_) => {}
-                            None => {
-                                if let Some(record) = self.records.get_mut(&candidate_id) {
-                                    record.node.metrics.module_refs += 1;
-                                }
-                            }
-                        }
-                    }
-                }
-                Err(error) => self.warnings.push(format!(
-                    "references fallback failed for {candidate_id}: {error}"
-                )),
-            }
+            self.apply_fallback_result(&candidate_id, result);
         }
     }
 }
