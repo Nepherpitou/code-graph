@@ -110,9 +110,6 @@ fn local_binding_names(callable: Node, text: &str) -> HashSet<String> {
         }
         let mut cursor = node.walk();
         for child in node.named_children(&mut cursor) {
-            if child.id() == node.id() {
-                continue;
-            }
             stack.push(child);
         }
     }

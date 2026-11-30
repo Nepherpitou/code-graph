@@ -3,12 +3,42 @@ use std::time::Duration;
 
 use futures::stream::{self, StreamExt};
 
-use crate::lsp::{LspClient, LspPosition};
+use crate::lsp::{Location, LspClient, LspPosition};
 use crate::progress::Reporter;
 use crate::source::ast::result_used_at;
 
 use super::Builder;
 use crate::graph::model::{CallSite, EdgeKind};
+
+type ConstantSite = (String, String, LspPosition);
+type ReferenceBatch = Vec<(String, std::result::Result<Vec<Location>, String>)>;
+
+/// Fetch references for every target. The Rust server can answer an empty set
+/// right after the document set changes, so one delayed retry is shared by both
+/// callers instead of being copied into each crawl.
+async fn gather_references(
+    client: &LspClient,
+    targets: Vec<ConstantSite>,
+    is_rust: bool,
+) -> ReferenceBatch {
+    stream::iter(targets.into_iter().map(|(id, uri, position)| async move {
+        let mut result = client
+            .references(&uri, position, false)
+            .await
+            .map_err(|error| error.to_string());
+        if is_rust && result.as_ref().map(|refs| refs.is_empty()).unwrap_or(false) {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            result = client
+                .references(&uri, position, false)
+                .await
+                .map_err(|error| error.to_string());
+        }
+        (id, result)
+    }))
+    .buffer_unordered(6)
+    .collect()
+    .await
+}
 
 impl Builder {
     pub(crate) async fn crawl_constants(
@@ -43,30 +73,7 @@ impl Builder {
             "references",
             format!("collecting references for {} constants", constants.len()),
         );
-        let references = stream::iter(constants.iter().map(
-            |(id, uri, position): &(String, String, LspPosition)| {
-                let id = id.clone();
-                let uri = uri.clone();
-                let position = *position;
-                async move {
-                    let mut result = client
-                        .references(&uri, position, false)
-                        .await
-                        .map_err(|error| error.to_string());
-                    if is_rust && result.as_ref().map(|refs| refs.is_empty()).unwrap_or(false) {
-                        tokio::time::sleep(Duration::from_millis(300)).await;
-                        result = client
-                            .references(&uri, position, false)
-                            .await
-                            .map_err(|error| error.to_string());
-                    }
-                    (id, result)
-                }
-            },
-        ))
-        .buffer_unordered(6)
-        .collect::<Vec<_>>()
-        .await;
+        let references = gather_references(client, constants, is_rust).await;
 
         for (constant_id, result) in references {
             match result {
@@ -149,30 +156,7 @@ impl Builder {
                 candidates.len()
             ),
         );
-        let references = stream::iter(candidates.iter().map(
-            |(id, uri, position): &(String, String, LspPosition)| {
-                let id = id.clone();
-                let uri = uri.clone();
-                let position = *position;
-                async move {
-                    let mut result = client
-                        .references(&uri, position, false)
-                        .await
-                        .map_err(|error| error.to_string());
-                    if is_rust && result.as_ref().map(|refs| refs.is_empty()).unwrap_or(false) {
-                        tokio::time::sleep(Duration::from_millis(300)).await;
-                        result = client
-                            .references(&uri, position, false)
-                            .await
-                            .map_err(|error| error.to_string());
-                    }
-                    (id, result)
-                }
-            },
-        ))
-        .buffer_unordered(6)
-        .collect::<Vec<_>>()
-        .await;
+        let references = gather_references(client, candidates, is_rust).await;
 
         for (candidate_id, result) in references {
             match result {
@@ -219,8 +203,6 @@ impl Builder {
         }
     }
 }
-
-type ConstantSite = (String, String, LspPosition);
 
 /// Deterministic slice of the constants whose references get crawled.
 ///

@@ -9,4 +9,5 @@ mod transport;
 
 pub use client::{start, LspClient};
 pub(crate) use progress::{wait_for_progress, Waiting};
+pub(crate) use protocol::Location;
 pub use protocol::{CallHierarchyItem, LspPosition, LspRange, OutgoingCall};
