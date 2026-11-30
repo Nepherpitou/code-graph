@@ -188,43 +188,49 @@ async fn changed_edges(
 
 async fn open_context(args: &AuditDiffArgs) -> Result<DiffContext> {
     let db = snapshot::db_path(&args.root, args.db.clone());
-
     if args.refresh {
-        if args.to.is_some() {
-            bail!("--refresh creates the target snapshot; it cannot be combined with --to");
-        }
-        if !args.root.is_dir() {
-            bail!("project root is not a directory: {}", args.root.display());
-        }
-        let baseline = if db.exists() {
-            let store = Store::open(&db).await?;
-            match args.from.as_deref() {
-                Some(selector) => Some(snapshot::resolve(&store, selector, true).await?),
-                None => store.latest_graph().await?,
-            }
-        } else {
-            None
-        };
-        let Some(baseline) = baseline else {
-            bail!(
-                "diff needs a baseline snapshot; database {} has no snapshots.\nRun `code-graph audit {} --refresh` first.",
-                db.display(),
-                args.root.display()
-            );
-        };
-
-        let options = analysis_options(&args.root, &args.analysis)?;
-        let (store, target) = snapshot::build(&args.root, &db, options).await?;
-        ensure_distinct(&baseline, &target)?;
-        return Ok(DiffContext {
-            store,
-            from: baseline,
-            to: target,
-        });
+        refresh_context(args, &db).await
+    } else {
+        stored_context(args, &db).await
     }
+}
 
+async fn refresh_context(args: &AuditDiffArgs, db: &Path) -> Result<DiffContext> {
+    if args.to.is_some() {
+        bail!("--refresh creates the target snapshot; it cannot be combined with --to");
+    }
+    if !args.root.is_dir() {
+        bail!("project root is not a directory: {}", args.root.display());
+    }
+    let baseline = if db.exists() {
+        let store = Store::open(db).await?;
+        match args.from.as_deref() {
+            Some(selector) => Some(snapshot::resolve(&store, selector, true).await?),
+            None => store.latest_graph().await?,
+        }
+    } else {
+        None
+    };
+    let Some(baseline) = baseline else {
+        bail!(
+            "diff needs a baseline snapshot; database {} has no snapshots.\nRun `code-graph audit {} --refresh` first.",
+            db.display(),
+            args.root.display()
+        );
+    };
+    let options = analysis_options(&args.root, &args.analysis)?;
+    let (store, target) = snapshot::build(&args.root, db, options).await?;
+    ensure_distinct(&baseline, &target)?;
+    Ok(DiffContext {
+        store,
+        from: baseline,
+        to: target,
+    })
+}
+
+async fn stored_context(args: &AuditDiffArgs, db: &Path) -> Result<DiffContext> {
     let store = snapshot::open_store(
-        &db,
+        db,
         &format!(
             "Run `code-graph audit {} --refresh` first.",
             args.root.display()

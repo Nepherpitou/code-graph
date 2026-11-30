@@ -475,6 +475,70 @@ pub struct QueryService {
     indexes: RwLock<HashMap<i64, Arc<GraphIndex>>>,
 }
 
+fn bfs_parents(
+    index: &GraphIndex,
+    from_idx: usize,
+    to_idx: usize,
+    max_depth: usize,
+    filter: EdgeFilter,
+) -> Option<Vec<Option<(usize, i64)>>> {
+    let adjacency = index.adjacency(filter, false);
+    let mut distance = vec![usize::MAX; index.keys.len()];
+    let mut parent: Vec<Option<(usize, i64)>> = vec![None; index.keys.len()];
+    let mut queue = VecDeque::new();
+    distance[from_idx] = 0;
+    queue.push_back(from_idx);
+    let mut found = false;
+    while let Some(node) = queue.pop_front() {
+        if distance[node] >= max_depth {
+            continue;
+        }
+        for edge_index in &adjacency[node] {
+            let edge = &index.edges[*edge_index];
+            let next = if edge.source == node {
+                edge.target
+            } else {
+                edge.source
+            };
+            if distance[next] != usize::MAX {
+                continue;
+            }
+            distance[next] = distance[node] + 1;
+            parent[next] = Some((node, edge.id));
+            if next == to_idx {
+                found = true;
+                break;
+            }
+            queue.push_back(next);
+        }
+        if found {
+            break;
+        }
+    }
+    found.then_some(parent)
+}
+
+fn unwind_path(
+    parent: &[Option<(usize, i64)>],
+    from_idx: usize,
+    to_idx: usize,
+) -> Option<(Vec<usize>, Vec<i64>)> {
+    let mut path_indices = vec![to_idx];
+    let mut edge_ids = Vec::new();
+    let mut cursor = to_idx;
+    while cursor != from_idx {
+        let Some((previous, edge_id)) = parent[cursor] else {
+            return None;
+        };
+        edge_ids.push(edge_id);
+        cursor = previous;
+        path_indices.push(cursor);
+    }
+    path_indices.reverse();
+    edge_ids.reverse();
+    Some((path_indices, edge_ids))
+}
+
 impl QueryService {
     pub fn new(store: Store) -> Self {
         Self {
@@ -701,55 +765,12 @@ impl QueryService {
             });
         }
         let max_depth = max_depth.clamp(1, 64);
-        let adjacency = index.adjacency(filter, false);
-        let mut distance = vec![usize::MAX; index.keys.len()];
-        let mut parent: Vec<Option<(usize, i64)>> = vec![None; index.keys.len()];
-        let mut queue = VecDeque::new();
-        distance[from_idx] = 0;
-        queue.push_back(from_idx);
-        let mut found = false;
-        while let Some(node) = queue.pop_front() {
-            if distance[node] >= max_depth {
-                continue;
-            }
-            for edge_index in &adjacency[node] {
-                let edge = &index.edges[*edge_index];
-                let next = if edge.source == node {
-                    edge.target
-                } else {
-                    edge.source
-                };
-                if distance[next] != usize::MAX {
-                    continue;
-                }
-                distance[next] = distance[node] + 1;
-                parent[next] = Some((node, edge.id));
-                if next == to_idx {
-                    found = true;
-                    break;
-                }
-                queue.push_back(next);
-            }
-            if found {
-                break;
-            }
-        }
-        if !found {
+        let Some(parent) = bfs_parents(&index, from_idx, to_idx, max_depth, filter) else {
             return Ok(PathResult::default());
-        }
-        let mut path_indices = vec![to_idx];
-        let mut edge_ids = Vec::new();
-        let mut cursor = to_idx;
-        while cursor != from_idx {
-            let Some((previous, edge_id)) = parent[cursor] else {
-                return Ok(PathResult::default());
-            };
-            edge_ids.push(edge_id);
-            cursor = previous;
-            path_indices.push(cursor);
-        }
-        path_indices.reverse();
-        edge_ids.reverse();
+        };
+        let Some((path_indices, edge_ids)) = unwind_path(&parent, from_idx, to_idx) else {
+            return Ok(PathResult::default());
+        };
         let path: Vec<String> = path_indices
             .iter()
             .filter_map(|node| index.keys.get(*node).cloned())
