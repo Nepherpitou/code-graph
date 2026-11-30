@@ -871,27 +871,33 @@ fn status_rank(status: DiffStatus) -> u8 {
     }
 }
 
+macro_rules! diff_order_label {
+    ($order:expr) => {
+        match $order {
+            AuditDiffOrder::Priority => "priority",
+            AuditDiffOrder::Complexity => "cyclomatic",
+            AuditDiffOrder::Sloc => "sloc",
+            AuditDiffOrder::Loc => "loc",
+            AuditDiffOrder::BlastRadius => "transitive-in",
+            AuditDiffOrder::TransitiveFanOut => "transitive-out",
+            AuditDiffOrder::FanIn => "fan-in",
+            AuditDiffOrder::FanOut => "fan-out",
+            AuditDiffOrder::CallFanIn => "call-fan-in",
+            AuditDiffOrder::CallFanOut => "call-fan-out",
+            AuditDiffOrder::DataFanIn => "data-fan-in",
+            AuditDiffOrder::DataFanOut => "data-fan-out",
+            AuditDiffOrder::Ifc => "ifc",
+            AuditDiffOrder::Betweenness => "betweenness",
+            AuditDiffOrder::Hotspot => "hotspot",
+            AuditDiffOrder::DelegationOverhead => "delegation-overhead",
+            AuditDiffOrder::Params => "params",
+            AuditDiffOrder::Name => "name",
+        }
+    };
+}
+
 fn order_label(order: AuditDiffOrder) -> &'static str {
-    match order {
-        AuditDiffOrder::Priority => "priority",
-        AuditDiffOrder::Complexity => "cyclomatic",
-        AuditDiffOrder::Sloc => "sloc",
-        AuditDiffOrder::Loc => "loc",
-        AuditDiffOrder::BlastRadius => "transitive-in",
-        AuditDiffOrder::TransitiveFanOut => "transitive-out",
-        AuditDiffOrder::FanIn => "fan-in",
-        AuditDiffOrder::FanOut => "fan-out",
-        AuditDiffOrder::CallFanIn => "call-fan-in",
-        AuditDiffOrder::CallFanOut => "call-fan-out",
-        AuditDiffOrder::DataFanIn => "data-fan-in",
-        AuditDiffOrder::DataFanOut => "data-fan-out",
-        AuditDiffOrder::Ifc => "ifc",
-        AuditDiffOrder::Betweenness => "betweenness",
-        AuditDiffOrder::Hotspot => "hotspot",
-        AuditDiffOrder::DelegationOverhead => "delegation-overhead",
-        AuditDiffOrder::Params => "params",
-        AuditDiffOrder::Name => "name",
-    }
+    diff_order_label!(order)
 }
 
 fn int_summary(old: i64, new: i64) -> Value {
