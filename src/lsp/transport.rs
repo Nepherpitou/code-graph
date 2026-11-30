@@ -176,50 +176,72 @@ fn dispatch(
         .map(str::to_string);
 
     match (id, method) {
-        (Some(id), Some(method)) => {
-            let result = server_request_result(&method, message.get("params"), root_uri);
-            let response = json!({ "jsonrpc": "2.0", "id": id, "result": result });
-            let _ = tx.send(response);
-        }
-        (Some(id), None) => {
-            let Some(id) = id.as_i64() else { return };
-            let sender = pending.lock().unwrap().remove(&id);
-            let Some(sender) = sender else { return };
-            let result = if let Some(error) = message.get("error") {
-                Err(LspError {
-                    code: error.get("code").and_then(Value::as_i64),
-                    message: error
-                        .get("message")
-                        .and_then(Value::as_str)
-                        .unwrap_or("unknown LSP error")
-                        .to_string(),
-                })
-            } else {
-                Ok(message.get("result").cloned().unwrap_or(Value::Null))
-            };
-            let _ = sender.send(result);
-        }
+        (Some(id), Some(method)) => respond_to_request(id, &method, &message, tx, root_uri),
+        (Some(id), None) => settle_response(id, &message, pending),
         (None, Some(method)) => {
-            let params = message.get("params");
-            progress.observe(&method, params);
-            if verbose {
-                if let Some(params) = params {
-                    if method == "window/logMessage" {
-                        if let Some(text) = params.get("message").and_then(Value::as_str) {
-                            eprintln!("[server] {text}");
-                        }
-                    } else if method == "window/showMessage" {
-                        let message_type = params.get("type").and_then(Value::as_i64).unwrap_or(4);
-                        if message_type <= 2 {
-                            if let Some(text) = params.get("message").and_then(Value::as_str) {
-                                eprintln!("[server] {text}");
-                            }
-                        }
-                    }
-                }
-            }
+            observe_notification(&method, message.get("params"), progress, verbose)
         }
         (None, None) => {}
+    }
+}
+
+fn respond_to_request(
+    id: Value,
+    method: &str,
+    message: &Value,
+    tx: &mpsc::UnboundedSender<Value>,
+    root_uri: &str,
+) {
+    let result = server_request_result(method, message.get("params"), root_uri);
+    let response = json!({ "jsonrpc": "2.0", "id": id, "result": result });
+    let _ = tx.send(response);
+}
+
+fn settle_response(id: Value, message: &Value, pending: &PendingMap) {
+    let Some(id) = id.as_i64() else { return };
+    let sender = pending.lock().unwrap().remove(&id);
+    let Some(sender) = sender else { return };
+    let result = if let Some(error) = message.get("error") {
+        Err(LspError {
+            code: error.get("code").and_then(Value::as_i64),
+            message: error
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown LSP error")
+                .to_string(),
+        })
+    } else {
+        Ok(message.get("result").cloned().unwrap_or(Value::Null))
+    };
+    let _ = sender.send(result);
+}
+
+fn should_print(method: &str, params: &Value) -> bool {
+    match method {
+        "window/logMessage" => true,
+        "window/showMessage" => {
+            params.get("type").and_then(Value::as_i64).unwrap_or(4) <= 2
+        }
+        _ => false,
+    }
+}
+
+fn observe_notification(
+    method: &str,
+    params: Option<&Value>,
+    progress: &Progress,
+    verbose: bool,
+) {
+    progress.observe(method, params);
+    if !verbose {
+        return;
+    }
+    let Some(params) = params else { return };
+    if !should_print(method, params) {
+        return;
+    }
+    if let Some(text) = params.get("message").and_then(Value::as_str) {
+        eprintln!("[server] {text}");
     }
 }
 
