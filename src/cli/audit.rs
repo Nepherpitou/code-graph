@@ -19,9 +19,8 @@ use crate::query::{FocusSlice, QueryService};
 use crate::store::{GraphSummary, Store};
 
 use super::args::{
-    AuditArgs, AuditCommand, AuditCommon, AuditCyclesArgs, AuditDeadArgs,
-    AuditFocusArgs, AuditFormat, AuditMetricsArgs, AuditOrder, AuditSearchArgs, AuditSimilarArgs,
-    AuditTopArgs,
+    AuditArgs, AuditCommand, AuditCommon, AuditCyclesArgs, AuditDeadArgs, AuditFocusArgs,
+    AuditFormat, AuditMetricsArgs, AuditSearchArgs, AuditSimilarArgs, AuditTopArgs, MetricOrder,
 };
 use super::audit_diff;
 use super::snapshot;
@@ -509,48 +508,50 @@ async fn overview(common: AuditCommon) -> Result<()> {
     Ok(())
 }
 
-impl AuditOrder {
+impl MetricOrder {
     pub(super) fn label(self) -> &'static str {
         match self {
-            AuditOrder::Hotspot => "hotspot",
-            AuditOrder::DelegationOverhead => "delegation-overhead",
-            AuditOrder::Priority => "priority",
-            AuditOrder::Complexity => "cyclomatic",
-            AuditOrder::BlastRadius => "transitive-in",
-            AuditOrder::TransitiveFanOut => "transitive-out",
-            AuditOrder::FanIn => "fan-in",
-            AuditOrder::FanOut => "fan-out",
-            AuditOrder::CallFanIn => "call-fan-in",
-            AuditOrder::CallFanOut => "call-fan-out",
-            AuditOrder::DataFanIn => "data-fan-in",
-            AuditOrder::DataFanOut => "data-fan-out",
-            AuditOrder::Ifc => "ifc",
-            AuditOrder::Betweenness => "betweenness",
-            AuditOrder::Loc => "loc",
-            AuditOrder::Sloc => "sloc",
-            AuditOrder::Params => "params",
+            MetricOrder::Hotspot => "hotspot",
+            MetricOrder::DelegationOverhead => "delegation-overhead",
+            MetricOrder::Priority => "priority",
+            MetricOrder::Complexity => "cyclomatic",
+            MetricOrder::BlastRadius => "transitive-in",
+            MetricOrder::TransitiveFanOut => "transitive-out",
+            MetricOrder::FanIn => "fan-in",
+            MetricOrder::FanOut => "fan-out",
+            MetricOrder::CallFanIn => "call-fan-in",
+            MetricOrder::CallFanOut => "call-fan-out",
+            MetricOrder::DataFanIn => "data-fan-in",
+            MetricOrder::DataFanOut => "data-fan-out",
+            MetricOrder::Ifc => "ifc",
+            MetricOrder::Betweenness => "betweenness",
+            MetricOrder::Loc => "loc",
+            MetricOrder::Sloc => "sloc",
+            MetricOrder::Params => "params",
+            MetricOrder::Name => "name",
         }
     }
 
     pub(super) fn value(self, node: &GraphNode) -> f64 {
         match self {
-            AuditOrder::Hotspot => node.metrics.hotspot,
-            AuditOrder::DelegationOverhead => node.metrics.delegation_overhead,
-            AuditOrder::Priority => node.metrics.refactor_priority,
-            AuditOrder::Complexity => node.cyclomatic as f64,
-            AuditOrder::BlastRadius => node.metrics.transitive_fan_in as f64,
-            AuditOrder::TransitiveFanOut => node.metrics.transitive_fan_out as f64,
-            AuditOrder::FanIn => node.metrics.fan_in as f64,
-            AuditOrder::FanOut => node.metrics.fan_out as f64,
-            AuditOrder::CallFanIn => node.metrics.call_fan_in as f64,
-            AuditOrder::CallFanOut => node.metrics.call_fan_out as f64,
-            AuditOrder::DataFanIn => node.metrics.data_fan_in as f64,
-            AuditOrder::DataFanOut => node.metrics.data_fan_out as f64,
-            AuditOrder::Ifc => node.metrics.ifc,
-            AuditOrder::Betweenness => node.metrics.betweenness,
-            AuditOrder::Loc => node.loc as f64,
-            AuditOrder::Sloc => node.sloc as f64,
-            AuditOrder::Params => node.params as f64,
+            MetricOrder::Hotspot => node.metrics.hotspot,
+            MetricOrder::DelegationOverhead => node.metrics.delegation_overhead,
+            MetricOrder::Priority => node.metrics.refactor_priority,
+            MetricOrder::Complexity => node.cyclomatic as f64,
+            MetricOrder::BlastRadius => node.metrics.transitive_fan_in as f64,
+            MetricOrder::TransitiveFanOut => node.metrics.transitive_fan_out as f64,
+            MetricOrder::FanIn => node.metrics.fan_in as f64,
+            MetricOrder::FanOut => node.metrics.fan_out as f64,
+            MetricOrder::CallFanIn => node.metrics.call_fan_in as f64,
+            MetricOrder::CallFanOut => node.metrics.call_fan_out as f64,
+            MetricOrder::DataFanIn => node.metrics.data_fan_in as f64,
+            MetricOrder::DataFanOut => node.metrics.data_fan_out as f64,
+            MetricOrder::Ifc => node.metrics.ifc,
+            MetricOrder::Betweenness => node.metrics.betweenness,
+            MetricOrder::Loc => node.loc as f64,
+            MetricOrder::Sloc => node.sloc as f64,
+            MetricOrder::Params => node.params as f64,
+            MetricOrder::Name => 0.0,
         }
     }
 }
@@ -573,8 +574,11 @@ async fn top(args: AuditTopArgs) -> Result<()> {
     let context = open_context(&args.common).await?;
     let nodes = load_nodes(&context).await?;
     let kind = args.kind.as_deref().map(parse_kind).transpose()?;
+    if matches!(args.order_by, MetricOrder::Name) {
+        bail!("--order-by name is only available for audit diff");
+    }
     let limit = args.limit.clamp(1, 200);
-    let default_data_rank = kind.is_none() && matches!(args.order_by, AuditOrder::DataFanIn);
+    let default_data_rank = kind.is_none() && matches!(args.order_by, MetricOrder::DataFanIn);
 
     let mut rows: Vec<&GraphNode> = nodes
         .iter()
@@ -649,14 +653,14 @@ fn print_top_text(summary: &GraphSummary, args: &AuditTopArgs, rows: &[&GraphNod
     }
     let show_in = !matches!(
         args.order_by,
-        AuditOrder::FanIn | AuditOrder::CallFanIn | AuditOrder::DataFanIn
+        MetricOrder::FanIn | MetricOrder::CallFanIn | MetricOrder::DataFanIn
     );
     let show_out = !matches!(
         args.order_by,
-        AuditOrder::FanOut | AuditOrder::CallFanOut | AuditOrder::DataFanOut
+        MetricOrder::FanOut | MetricOrder::CallFanOut | MetricOrder::DataFanOut
     );
-    let show_cyclo = !matches!(args.order_by, AuditOrder::Complexity);
-    let show_loc = !matches!(args.order_by, AuditOrder::Loc | AuditOrder::Sloc);
+    let show_cyclo = !matches!(args.order_by, MetricOrder::Complexity);
+    let show_loc = !matches!(args.order_by, MetricOrder::Loc | MetricOrder::Sloc);
 
     print!(
         "  {:>3}  {} {} {:>8}",

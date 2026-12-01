@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 use crate::graph::{EdgeKind, GraphEdge, GraphNode, NodeKind};
 use crate::store::{GraphSummary, Store};
 
-use super::args::{AuditDiffArgs, AuditDiffOrder, AuditDiffStatus, AuditDiffView, AuditFormat};
+use super::args::{AuditDiffArgs, AuditDiffStatus, AuditDiffView, AuditFormat, MetricOrder};
 use super::audit_views::{self, status_label, ViewInput};
 use super::audit::{
     analysis_options, fit, metric, metric_json, pad, parse_kind, print_json, snapshot_json,
@@ -80,7 +80,7 @@ pub(super) async fn run(args: AuditDiffArgs) -> Result<ExitCode> {
                 "from": snapshot_json(&context.from),
                 "to": snapshot_json(&context.to),
                 "summary": summary_json(&context.from, &context.to),
-                "orderBy": order_label(args.order_by),
+                "orderBy": args.order_by.label(),
                 "ascending": args.ascending,
                 "totalRows": total_rows,
                 "shownRows": shown_rows.len(),
@@ -115,7 +115,7 @@ pub(super) async fn run(args: AuditDiffArgs) -> Result<ExitCode> {
 }
 
 fn validate_args(args: &AuditDiffArgs) -> Result<()> {
-    if args.min_delta.is_some() && matches!(args.order_by, AuditDiffOrder::Name) {
+    if args.min_delta.is_some() && matches!(args.order_by, MetricOrder::Name) {
         bail!("--min-delta needs a metric --order-by, not name");
     }
     Ok(())
@@ -371,26 +371,26 @@ impl MetricSet {
         }
     }
 
-    fn value(&self, order: AuditDiffOrder) -> f64 {
+    fn value(&self, order: MetricOrder) -> f64 {
         match order {
-            AuditDiffOrder::Priority => self.priority.into_f64(),
-            AuditDiffOrder::Complexity => self.cyclomatic.into_f64(),
-            AuditDiffOrder::Sloc => self.sloc.into_f64(),
-            AuditDiffOrder::Loc => self.loc.into_f64(),
-            AuditDiffOrder::BlastRadius => self.transitive_fan_in.into_f64(),
-            AuditDiffOrder::TransitiveFanOut => self.transitive_fan_out.into_f64(),
-            AuditDiffOrder::FanIn => self.fan_in.into_f64(),
-            AuditDiffOrder::FanOut => self.fan_out.into_f64(),
-            AuditDiffOrder::CallFanIn => self.call_fan_in.into_f64(),
-            AuditDiffOrder::CallFanOut => self.call_fan_out.into_f64(),
-            AuditDiffOrder::DataFanIn => self.data_fan_in.into_f64(),
-            AuditDiffOrder::DataFanOut => self.data_fan_out.into_f64(),
-            AuditDiffOrder::Ifc => self.ifc.into_f64(),
-            AuditDiffOrder::Betweenness => self.betweenness.into_f64(),
-            AuditDiffOrder::Hotspot => self.hotspot.into_f64(),
-            AuditDiffOrder::DelegationOverhead => self.delegation_overhead.into_f64(),
-            AuditDiffOrder::Params => self.params.into_f64(),
-            AuditDiffOrder::Name => 0.0,
+            MetricOrder::Priority => self.priority.into_f64(),
+            MetricOrder::Complexity => self.cyclomatic.into_f64(),
+            MetricOrder::Sloc => self.sloc.into_f64(),
+            MetricOrder::Loc => self.loc.into_f64(),
+            MetricOrder::BlastRadius => self.transitive_fan_in.into_f64(),
+            MetricOrder::TransitiveFanOut => self.transitive_fan_out.into_f64(),
+            MetricOrder::FanIn => self.fan_in.into_f64(),
+            MetricOrder::FanOut => self.fan_out.into_f64(),
+            MetricOrder::CallFanIn => self.call_fan_in.into_f64(),
+            MetricOrder::CallFanOut => self.call_fan_out.into_f64(),
+            MetricOrder::DataFanIn => self.data_fan_in.into_f64(),
+            MetricOrder::DataFanOut => self.data_fan_out.into_f64(),
+            MetricOrder::Ifc => self.ifc.into_f64(),
+            MetricOrder::Betweenness => self.betweenness.into_f64(),
+            MetricOrder::Hotspot => self.hotspot.into_f64(),
+            MetricOrder::DelegationOverhead => self.delegation_overhead.into_f64(),
+            MetricOrder::Params => self.params.into_f64(),
+            MetricOrder::Name => 0.0,
         }
     }
 }
@@ -447,26 +447,26 @@ impl MetricDelta {
         }
     }
 
-    fn value(&self, order: AuditDiffOrder) -> f64 {
+    fn value(&self, order: MetricOrder) -> f64 {
         match order {
-            AuditDiffOrder::Priority => self.priority.into_f64(),
-            AuditDiffOrder::Complexity => self.cyclomatic.into_f64(),
-            AuditDiffOrder::Sloc => self.sloc.into_f64(),
-            AuditDiffOrder::Loc => self.loc.into_f64(),
-            AuditDiffOrder::BlastRadius => self.transitive_fan_in.into_f64(),
-            AuditDiffOrder::TransitiveFanOut => self.transitive_fan_out.into_f64(),
-            AuditDiffOrder::FanIn => self.fan_in.into_f64(),
-            AuditDiffOrder::FanOut => self.fan_out.into_f64(),
-            AuditDiffOrder::CallFanIn => self.call_fan_in.into_f64(),
-            AuditDiffOrder::CallFanOut => self.call_fan_out.into_f64(),
-            AuditDiffOrder::DataFanIn => self.data_fan_in.into_f64(),
-            AuditDiffOrder::DataFanOut => self.data_fan_out.into_f64(),
-            AuditDiffOrder::Ifc => self.ifc.into_f64(),
-            AuditDiffOrder::Betweenness => self.betweenness.into_f64(),
-            AuditDiffOrder::Hotspot => self.hotspot.into_f64(),
-            AuditDiffOrder::DelegationOverhead => self.delegation_overhead.into_f64(),
-            AuditDiffOrder::Params => self.params.into_f64(),
-            AuditDiffOrder::Name => 0.0,
+            MetricOrder::Priority => self.priority.into_f64(),
+            MetricOrder::Complexity => self.cyclomatic.into_f64(),
+            MetricOrder::Sloc => self.sloc.into_f64(),
+            MetricOrder::Loc => self.loc.into_f64(),
+            MetricOrder::BlastRadius => self.transitive_fan_in.into_f64(),
+            MetricOrder::TransitiveFanOut => self.transitive_fan_out.into_f64(),
+            MetricOrder::FanIn => self.fan_in.into_f64(),
+            MetricOrder::FanOut => self.fan_out.into_f64(),
+            MetricOrder::CallFanIn => self.call_fan_in.into_f64(),
+            MetricOrder::CallFanOut => self.call_fan_out.into_f64(),
+            MetricOrder::DataFanIn => self.data_fan_in.into_f64(),
+            MetricOrder::DataFanOut => self.data_fan_out.into_f64(),
+            MetricOrder::Ifc => self.ifc.into_f64(),
+            MetricOrder::Betweenness => self.betweenness.into_f64(),
+            MetricOrder::Hotspot => self.hotspot.into_f64(),
+            MetricOrder::DelegationOverhead => self.delegation_overhead.into_f64(),
+            MetricOrder::Params => self.params.into_f64(),
+            MetricOrder::Name => 0.0,
         }
     }
 
@@ -843,7 +843,7 @@ fn row_passes_min_delta(row: &NodeDiff, args: &AuditDiffArgs) -> bool {
 
 fn sort_rows(rows: &mut [NodeDiff], args: &AuditDiffArgs) {
     rows.sort_by(|left, right| {
-        if matches!(args.order_by, AuditDiffOrder::Name) {
+        if matches!(args.order_by, MetricOrder::Name) {
             return if args.ascending {
                 left.qname.cmp(&right.qname)
             } else {
@@ -869,9 +869,9 @@ fn sort_rows(rows: &mut [NodeDiff], args: &AuditDiffArgs) {
     });
 }
 
-fn sort_value(row: &NodeDiff, order: AuditDiffOrder) -> Option<f64> {
+fn sort_value(row: &NodeDiff, order: MetricOrder) -> Option<f64> {
     match order {
-        AuditDiffOrder::Name => None,
+        MetricOrder::Name => None,
         _ => match row.status {
             DiffStatus::Changed | DiffStatus::Moved => {
                 row.delta.as_ref().map(|delta| delta.value(order))
@@ -888,29 +888,6 @@ fn status_rank(status: DiffStatus) -> u8 {
         DiffStatus::Moved => 1,
         DiffStatus::Added => 2,
         DiffStatus::Removed => 3,
-    }
-}
-
-fn order_label(order: AuditDiffOrder) -> &'static str {
-    match order {
-        AuditDiffOrder::Priority => "priority",
-        AuditDiffOrder::Complexity => "cyclomatic",
-        AuditDiffOrder::Sloc => "sloc",
-        AuditDiffOrder::Loc => "loc",
-        AuditDiffOrder::BlastRadius => "transitive-in",
-        AuditDiffOrder::TransitiveFanOut => "transitive-out",
-        AuditDiffOrder::FanIn => "fan-in",
-        AuditDiffOrder::FanOut => "fan-out",
-        AuditDiffOrder::CallFanIn => "call-fan-in",
-        AuditDiffOrder::CallFanOut => "call-fan-out",
-        AuditDiffOrder::DataFanIn => "data-fan-in",
-        AuditDiffOrder::DataFanOut => "data-fan-out",
-        AuditDiffOrder::Ifc => "ifc",
-        AuditDiffOrder::Betweenness => "betweenness",
-        AuditDiffOrder::Hotspot => "hotspot",
-        AuditDiffOrder::DelegationOverhead => "delegation-overhead",
-        AuditDiffOrder::Params => "params",
-        AuditDiffOrder::Name => "name",
     }
 }
 
@@ -984,7 +961,7 @@ fn print_text(report: &TextReport<'_>) {
     println!();
     println!(
         "Sorted by {} ({})",
-        order_label(args.order_by),
+        args.order_by.label(),
         if args.ascending {
             "ascending"
         } else {
@@ -1106,36 +1083,36 @@ fn print_summary_int(label: &str, old: i64, new: i64) {
     );
 }
 
-fn print_change_header(order: AuditDiffOrder) {
-    let label = if matches!(order, AuditDiffOrder::Name) {
+fn print_change_header(order: MetricOrder) {
+    let label = if matches!(order, MetricOrder::Name) {
         "name".to_string()
     } else {
-        format!("Δ{}", order_label(order))
+        format!("Δ{}", order.label())
     };
     print!("  {:<7} {:>12}", "status", label);
-    if !matches!(order, AuditDiffOrder::Complexity) {
+    if !matches!(order, MetricOrder::Complexity) {
         print!(" {:>8}", "Δcyclo");
     }
-    if !matches!(order, AuditDiffOrder::Sloc) {
+    if !matches!(order, MetricOrder::Sloc) {
         print!(" {:>8}", "Δsloc");
     }
     println!("  {:<34} file", "symbol");
 }
 
-fn print_change_row(row: &NodeDiff, order: AuditDiffOrder) {
+fn print_change_row(row: &NodeDiff, order: MetricOrder) {
     let Some(delta) = &row.delta else {
         return;
     };
-    let value = if matches!(order, AuditDiffOrder::Name) {
+    let value = if matches!(order, MetricOrder::Name) {
         "—".to_string()
     } else {
         signed(delta.value(order))
     };
     print!("  {:<7} {:>12}", status_label(row.status), fit(&value, 12));
-    if !matches!(order, AuditDiffOrder::Complexity) {
+    if !matches!(order, MetricOrder::Complexity) {
         print!(" {:>8}", signed_int(delta.cyclomatic));
     }
-    if !matches!(order, AuditDiffOrder::Sloc) {
+    if !matches!(order, MetricOrder::Sloc) {
         print!(" {:>8}", signed_int(delta.sloc));
     }
     println!("  {:<34} {}", pad(&row.qname, 34), fit(&row.file, 44));

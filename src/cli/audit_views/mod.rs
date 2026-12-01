@@ -982,9 +982,9 @@ mod tests {
     #[test]
     fn transitive_fan_out_is_a_cli_value() {
         use clap::ValueEnum;
-        let diff = crate::cli::args::AuditDiffOrder::TransitiveFanOut;
+        let diff = crate::cli::args::MetricOrder::TransitiveFanOut;
         assert_eq!(diff.to_possible_value().unwrap().get_name(), "transitive-fan-out");
-        let top = crate::cli::args::AuditOrder::TransitiveFanOut;
+        let top = crate::cli::args::MetricOrder::TransitiveFanOut;
         assert_eq!(top.to_possible_value().unwrap().get_name(), "transitive-fan-out");
     }
 
