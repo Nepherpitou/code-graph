@@ -152,29 +152,8 @@ pub(super) enum AuditFormat {
     Json,
 }
 
-#[derive(Clone, Copy, Debug, ValueEnum)]
-pub(super) enum AuditOrder {
-    Hotspot,
-    DelegationOverhead,
-    Priority,
-    Complexity,
-    BlastRadius,
-    TransitiveFanOut,
-    FanIn,
-    FanOut,
-    CallFanIn,
-    CallFanOut,
-    DataFanIn,
-    DataFanOut,
-    Ifc,
-    Betweenness,
-    Loc,
-    Sloc,
-    Params,
-}
-
-#[derive(Clone, Copy, Debug, ValueEnum)]
-pub(super) enum AuditDiffOrder {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub(super) enum MetricOrder {
     Priority,
     Complexity,
     Sloc,
@@ -192,6 +171,7 @@ pub(super) enum AuditDiffOrder {
     Hotspot,
     DelegationOverhead,
     Params,
+    /// Symbol name; meaningful only for snapshot diffs.
     Name,
 }
 
@@ -267,8 +247,8 @@ pub(super) struct AuditTopArgs {
     #[command(flatten)]
     pub(super) common: AuditCommon,
     /// Metric to sort by.
-    #[arg(long, value_enum, default_value_t = AuditOrder::Priority)]
-    pub(super) order_by: AuditOrder,
+    #[arg(long, value_enum, default_value_t = MetricOrder::Priority)]
+    pub(super) order_by: MetricOrder,
     /// Maximum number of rows.
     #[arg(long, default_value_t = 10)]
     pub(super) limit: usize,
@@ -409,8 +389,8 @@ pub(super) struct AuditDiffArgs {
     #[arg(long, value_enum, default_value_t = AuditDiffView::Symbols)]
     pub(super) view: AuditDiffView,
     /// Sort changed rows by a metric delta, or by name.
-    #[arg(long, value_enum, default_value_t = AuditDiffOrder::Priority)]
-    pub(super) order_by: AuditDiffOrder,
+    #[arg(long, value_enum, default_value_t = MetricOrder::Priority)]
+    pub(super) order_by: MetricOrder,
     /// Maximum number of rows to print.
     #[arg(long, default_value_t = 50)]
     pub(super) limit: usize,

@@ -13,6 +13,8 @@ use crate::lsp::LspRange;
 use crate::source::ast::{byte_to_lsp, find_callable};
 use crate::source::SourceFile;
 
+use crate::graph::model::EdgeKind;
+
 use super::Builder;
 
 fn binding_name(node: Node, text: &str) -> Option<String> {
@@ -65,54 +67,60 @@ fn collect_pattern_names(pattern: Node, text: &str, names: &mut HashSet<String>)
     }
 }
 
+/// Node kinds that bind one name directly or through a destructuring pattern.
+const BINDING_KINDS: [&str; 11] = [
+    "variable_declarator",
+    "assignment",
+    "function_declaration",
+    "function_expression",
+    "catch_clause",
+    "let_declaration",
+    "let_condition",
+    "for_expression",
+    "parameter",
+    "closure_parameter",
+    "match_arm",
+];
+
+/// Parameter containers whose children bind names one by one.
+const PARAMETER_LIST_KINDS: [&str; 4] = [
+    "formal_parameters",
+    "parameters",
+    "parameter_list",
+    "closure_parameters",
+];
+
+/// Records one binding node. `binding_name` covers named and pattern fields;
+/// a bare identifier is the fallback for parameter children.
+fn insert_binding(node: Node<'_>, text: &str, names: &mut HashSet<String>) {
+    if let Some(pattern) = node.child_by_field_name("pattern") {
+        collect_pattern_names(pattern, text, names);
+    }
+    let bound = binding_name(node, text).or_else(|| {
+        (node.kind() == "identifier")
+            .then(|| node.utf8_text(text.as_bytes()).ok().map(str::to_string))
+            .flatten()
+    });
+    if let Some(bound) = bound {
+        names.insert(bound);
+    }
+}
+
 fn local_binding_names(callable: Node, text: &str) -> HashSet<String> {
     let mut names = HashSet::new();
     let mut stack = vec![callable];
     while let Some(node) = stack.pop() {
-        match node.kind() {
-            "variable_declarator"
-            | "assignment"
-            | "function_declaration"
-            | "function_expression"
-            | "catch_clause" => {
-                if let Some(bound) = binding_name(node, text) {
-                    names.insert(bound);
-                }
+        let kind = node.kind();
+        if BINDING_KINDS.contains(&kind) {
+            insert_binding(node, text, &mut names);
+        } else if PARAMETER_LIST_KINDS.contains(&kind) {
+            let mut cursor = node.walk();
+            for child in node.named_children(&mut cursor) {
+                insert_binding(child, text, &mut names);
             }
-            // Rust binding forms. `binding_name` handles the simple
-            // `let mut x` / parameter cases; collect_pattern_names handles
-            // destructuring so a shadowing local cannot become a callback.
-            "let_declaration" | "let_condition" | "for_expression" | "parameter"
-            | "closure_parameter" | "match_arm" => {
-                if let Some(pattern) = node.child_by_field_name("pattern") {
-                    collect_pattern_names(pattern, text, &mut names);
-                }
-                if let Some(bound) = binding_name(node, text) {
-                    names.insert(bound);
-                }
-            }
-            "formal_parameters" | "parameters" | "parameter_list" | "closure_parameters" => {
-                let mut cursor = node.walk();
-                for child in node.named_children(&mut cursor) {
-                    if let Some(pattern) = child.child_by_field_name("pattern") {
-                        collect_pattern_names(pattern, text, &mut names);
-                    }
-                    if let Some(bound) = binding_name(child, text) {
-                        names.insert(bound);
-                    } else if child.kind() == "identifier" {
-                        if let Ok(bound) = child.utf8_text(text.as_bytes()) {
-                            names.insert(bound.to_string());
-                        }
-                    }
-                }
-            }
-            _ => {}
         }
         let mut cursor = node.walk();
         for child in node.named_children(&mut cursor) {
-            if child.id() == node.id() {
-                continue;
-            }
             stack.push(child);
         }
     }
@@ -261,7 +269,7 @@ impl Builder {
                 continue;
             }
             let site = self.call_site(&callback.rel, callback.range);
-            self.add_edge(&callback.caller, &callback.target, site, false, true);
+            self.add_edge(&callback.caller, &callback.target, site, EdgeKind::Call, false, true);
         }
     }
 

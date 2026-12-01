@@ -172,6 +172,38 @@ fn normalized_text(node: Node<'_>, text: &str) -> String {
         .join(" ")
 }
 
+fn type_parameters_text(callable: Node<'_>, text: &str) -> Option<String> {
+    let type_parameters = callable.child_by_field_name("type_parameters")?;
+    let text = normalized_text(type_parameters, text);
+    (!text.is_empty()).then_some(text)
+}
+
+fn parameter_types(callable: Node<'_>, text: &str, adapter: &Adapter) -> Vec<String> {
+    let Some(parameters) = find_parameters(callable, adapter) else {
+        return Vec::new();
+    };
+    let mut cursor = parameters.walk();
+    let mut parts = Vec::new();
+    for parameter in parameters.named_children(&mut cursor) {
+        if parameter.kind() == "comment" {
+            continue;
+        }
+        let value = parameter
+            .child_by_field_name("type")
+            .map(|node| normalized_text(node, text))
+            .filter(|text| !text.is_empty())
+            .unwrap_or_else(|| normalized_text(parameter, text));
+        parts.push(value);
+    }
+    parts
+}
+
+fn return_type_text(callable: Node<'_>, text: &str) -> Option<String> {
+    let return_type = callable.child_by_field_name("return_type")?;
+    let text = normalized_text(return_type, text);
+    (!text.is_empty()).then(|| format!("-> {text}"))
+}
+
 pub fn signature_at(
     source_tree: &Tree,
     text: &str,
@@ -180,34 +212,9 @@ pub fn signature_at(
 ) -> Option<String> {
     let node = node_at(source_tree, text, position)?;
     let callable = find_callable(node, adapter)?;
-    let mut parts = Vec::new();
-
-    if let Some(type_parameters) = callable.child_by_field_name("type_parameters") {
-        let text = normalized_text(type_parameters, text);
-        if !text.is_empty() {
-            parts.push(text);
-        }
-    }
-    if let Some(parameters) = find_parameters(callable, adapter) {
-        let mut cursor = parameters.walk();
-        for parameter in parameters.named_children(&mut cursor) {
-            if parameter.kind() == "comment" {
-                continue;
-            }
-            let value = parameter
-                .child_by_field_name("type")
-                .map(|node| normalized_text(node, text))
-                .filter(|text| !text.is_empty())
-                .unwrap_or_else(|| normalized_text(parameter, text));
-            parts.push(value);
-        }
-    }
-    if let Some(return_type) = callable.child_by_field_name("return_type") {
-        let text = normalized_text(return_type, text);
-        if !text.is_empty() {
-            parts.push(format!("-> {text}"));
-        }
-    }
+    let mut parts: Vec<String> = type_parameters_text(callable, text).into_iter().collect();
+    parts.extend(parameter_types(callable, text, adapter));
+    parts.extend(return_type_text(callable, text));
     Some(parts.join(";"))
 }
 

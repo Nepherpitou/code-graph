@@ -25,10 +25,15 @@ impl Builder {
         source: &str,
         target: &str,
         site: CallSite,
+        kind: EdgeKind,
         external: bool,
         inferred: bool,
     ) {
-        let key = format!("call:{source}->{target}");
+        let prefix = match kind {
+            EdgeKind::Call => "call",
+            EdgeKind::Data => "data",
+        };
+        let key = format!("{prefix}:{source}->{target}");
         if let Some(edge) = self.edges.get_mut(&key) {
             edge.sites += 1;
             edge.inferred = edge.inferred || inferred;
@@ -41,33 +46,10 @@ impl Builder {
                 id: key.clone(),
                 source: source.to_string(),
                 target: target.to_string(),
-                kind: EdgeKind::Call,
+                kind,
                 sites: 1,
                 external,
                 inferred,
-                call_sites: vec![site],
-            },
-        );
-        self.edge_order.push(key);
-    }
-
-    pub(super) fn add_data_edge(&mut self, source: &str, target: &str, site: CallSite) {
-        let key = format!("data:{source}->{target}");
-        if let Some(edge) = self.edges.get_mut(&key) {
-            edge.sites += 1;
-            edge.call_sites.push(site);
-            return;
-        }
-        self.edges.insert(
-            key.clone(),
-            EdgeRecord {
-                id: key.clone(),
-                source: source.to_string(),
-                target: target.to_string(),
-                kind: EdgeKind::Data,
-                sites: 1,
-                external: false,
-                inferred: false,
                 call_sites: vec![site],
             },
         );

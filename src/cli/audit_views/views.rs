@@ -1011,18 +1011,6 @@ fn qname_index<'a>(nodes: &'a [GraphNode]) -> HashMap<&'a str, Vec<&'a str>> {
     out
 }
 
-fn status_label(status: DiffStatus) -> &'static str {
-    match status {
-        DiffStatus::Changed => "changed",
-        DiffStatus::Added => "added",
-        DiffStatus::Removed => "removed",
-        DiffStatus::Moved => "moved",
-    }
-}
-
-/// A symbol comparable to another: a real callable in project code whose file
-/// is not a test or a framework shell. A paired symbol has to clear the same
-/// bar, otherwise every controller and DI module becomes a candidate.
 fn comparable(node: &GraphNode, conventions: &Conventions) -> bool {
     is_callable(node.kind)
         && !node.synthetic

@@ -1,17 +1,10 @@
-//! One module per language server, behind a common trait.
+//! Language server profiles: how to start each server and what "ready" means.
 //!
-//! The trait answers two questions: how to start the server, and what "ready"
-//! means for it. Readiness is the server's own work-done progress first and a
-//! probe second: a server that answers call hierarchy for one file is not
-//! necessarily done indexing the project, and references answered mid-indexing
-//! come back short without saying so.
-
-mod clangd;
-mod generic;
-mod pyright;
-mod rust_analyzer;
-mod tsgo;
-mod tsserver;
+//! Readiness is the server's own work-done progress first and a probe second: a
+//! server that answers call hierarchy for one file is not necessarily done
+//! indexing the project, and references answered mid-indexing come back short
+//! without saying so. The profile table keeps per-server differences as data
+//! instead of one trait implementation per binary.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -41,12 +34,6 @@ pub(crate) enum Readiness {
     },
 }
 
-pub(crate) trait Server: Sync {
-    fn command(&self) -> &'static str;
-    fn args(&self) -> &'static [&'static str];
-    async fn wait_ready(&self, ctx: ReadyCtx<'_>) -> Readiness;
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ServerKind {
     RustAnalyzer,
@@ -56,6 +43,74 @@ pub(crate) enum ServerKind {
     Pyright,
     Generic,
 }
+
+struct Profile {
+    command: &'static str,
+    args: &'static [&'static str],
+    readiness: ReadinessPolicy,
+}
+
+enum ReadinessPolicy {
+    /// rust-analyzer reports the crate graph, then indexes silently.
+    RustAnalyzer {
+        graph_titles: &'static [&'static str],
+        index_title: &'static str,
+    },
+    /// Servers that report a load title before answering workspace symbols.
+    Titles(&'static [&'static str]),
+    /// Nothing is known about progress; probe workspace symbols only.
+    Probe,
+    /// Synchronous servers that have answered before readiness is asked.
+    Immediate,
+}
+
+static RUST_ANALYZER: Profile = Profile {
+    command: "rust-analyzer",
+    args: &[],
+    readiness: ReadinessPolicy::RustAnalyzer {
+        // `cargo check` (`rust-analyzer/flycheck/*`) is left out on purpose: it
+        // feeds diagnostics, not references, and takes minutes on a cold CI host.
+        graph_titles: &[
+            "fetching",
+            "building crategraph",
+            "loading proc-macros",
+            "roots scanned",
+        ],
+        // Compile-time dependency builds report nothing between the crate graph
+        // and the index, so a quiet tracker is not finished work.
+        index_title: "indexing",
+    },
+};
+
+static TSSERVER: Profile = Profile {
+    command: "typescript-language-server",
+    args: &["--stdio"],
+    readiness: ReadinessPolicy::Titles(&["initializing js/ts language features"]),
+};
+
+static TSGO: Profile = Profile {
+    command: "tsgo",
+    args: &["--lsp", "--stdio"],
+    readiness: ReadinessPolicy::Immediate,
+};
+
+static CLANGD: Profile = Profile {
+    command: "clangd",
+    args: &[],
+    readiness: ReadinessPolicy::Titles(&["backgroundindex", "background index"]),
+};
+
+static PYRIGHT: Profile = Profile {
+    command: "pyright-langserver",
+    args: &["--stdio"],
+    readiness: ReadinessPolicy::Probe,
+};
+
+static GENERIC: Profile = Profile {
+    command: "",
+    args: &[],
+    readiness: ReadinessPolicy::Probe,
+};
 
 impl ServerKind {
     /// Picks the behaviour from the program name of `--server-cmd`, so a custom
@@ -80,36 +135,75 @@ impl ServerKind {
         Self::Generic
     }
 
-    pub(crate) fn command(self) -> &'static str {
+    fn profile(self) -> &'static Profile {
         match self {
-            Self::RustAnalyzer => rust_analyzer::SERVER.command(),
-            Self::Tsserver => tsserver::SERVER.command(),
-            Self::Tsgo => tsgo::SERVER.command(),
-            Self::Clangd => clangd::SERVER.command(),
-            Self::Pyright => pyright::SERVER.command(),
-            Self::Generic => generic::SERVER.command(),
+            Self::RustAnalyzer => &RUST_ANALYZER,
+            Self::Tsserver => &TSSERVER,
+            Self::Tsgo => &TSGO,
+            Self::Clangd => &CLANGD,
+            Self::Pyright => &PYRIGHT,
+            Self::Generic => &GENERIC,
         }
+    }
+
+    pub(crate) fn command(self) -> &'static str {
+        self.profile().command
     }
 
     pub(crate) fn args(self) -> &'static [&'static str] {
-        match self {
-            Self::RustAnalyzer => rust_analyzer::SERVER.args(),
-            Self::Tsserver => tsserver::SERVER.args(),
-            Self::Tsgo => tsgo::SERVER.args(),
-            Self::Clangd => clangd::SERVER.args(),
-            Self::Pyright => pyright::SERVER.args(),
-            Self::Generic => generic::SERVER.args(),
-        }
+        self.profile().args
     }
 
     pub(crate) async fn wait_ready(self, ctx: ReadyCtx<'_>) -> Readiness {
-        match self {
-            Self::RustAnalyzer => rust_analyzer::SERVER.wait_ready(ctx).await,
-            Self::Tsserver => tsserver::SERVER.wait_ready(ctx).await,
-            Self::Tsgo => tsgo::SERVER.wait_ready(ctx).await,
-            Self::Clangd => clangd::SERVER.wait_ready(ctx).await,
-            Self::Pyright => pyright::SERVER.wait_ready(ctx).await,
-            Self::Generic => generic::SERVER.wait_ready(ctx).await,
+        let profile = self.profile();
+        let server = if profile.command.is_empty() {
+            "unknown"
+        } else {
+            profile.command
+        };
+        announce(&ctx, server);
+        match profile.readiness {
+            ReadinessPolicy::Immediate => Readiness::Ready,
+            ReadinessPolicy::Probe | ReadinessPolicy::Titles(_) => {
+                if let ReadinessPolicy::Titles(titles) = profile.readiness {
+                    if let Waiting::TimedOut(pending) = wait_titles(&ctx, titles).await {
+                        return Readiness::TimedOut { pending };
+                    }
+                }
+                if !probe_workspace_symbol(&ctx, 3).await {
+                    return Readiness::TimedOut {
+                        pending: vec!["workspace symbols".to_string()],
+                    };
+                }
+                Readiness::Ready
+            }
+            ReadinessPolicy::RustAnalyzer {
+                graph_titles,
+                index_title,
+            } => {
+                let started = Instant::now();
+                if ctx.workspace {
+                    // The crate graph reports are certain in a workspace, so a
+                    // slow start is waited out rather than guessed at.
+                    if let Waiting::TimedOut(pending) = wait_until_quiet(&ctx, graph_titles).await
+                    {
+                        return Readiness::TimedOut { pending };
+                    }
+                    if let Waiting::TimedOut(pending) =
+                        wait_for_late_title(&ctx, index_title, remaining(&ctx, started)).await
+                    {
+                        return Readiness::TimedOut { pending };
+                    }
+                }
+                // A detached file has no workspace and no index; the probe is
+                // the only signal that the server is up at all.
+                if !probe_call_hierarchy(ctx.client, ctx.samples, remaining(&ctx, started)).await {
+                    return Readiness::TimedOut {
+                        pending: vec!["call hierarchy".to_string()],
+                    };
+                }
+                Readiness::Ready
+            }
         }
     }
 }

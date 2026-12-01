@@ -25,6 +25,15 @@ pub(crate) use views::{
     all_similar_pairs, SimilarRow, SIMILAR_MIN_CONTAINMENT, SIMILAR_MIN_FANOUT, SIMILAR_MIN_SHARED,
 };
 
+pub(super) fn status_label(status: DiffStatus) -> &'static str {
+    match status {
+        DiffStatus::Changed => "changed",
+        DiffStatus::Added => "added",
+        DiffStatus::Removed => "removed",
+        DiffStatus::Moved => "moved",
+    }
+}
+
 /// Which snapshot pair a view has to explain, and what the caller considers changed.
 pub(super) struct ViewInput<'a> {
     pub(super) from: &'a GraphSummary,
@@ -973,9 +982,9 @@ mod tests {
     #[test]
     fn transitive_fan_out_is_a_cli_value() {
         use clap::ValueEnum;
-        let diff = crate::cli::args::AuditDiffOrder::TransitiveFanOut;
+        let diff = crate::cli::args::MetricOrder::TransitiveFanOut;
         assert_eq!(diff.to_possible_value().unwrap().get_name(), "transitive-fan-out");
-        let top = crate::cli::args::AuditOrder::TransitiveFanOut;
+        let top = crate::cli::args::MetricOrder::TransitiveFanOut;
         assert_eq!(top.to_possible_value().unwrap().get_name(), "transitive-fan-out");
     }
 
