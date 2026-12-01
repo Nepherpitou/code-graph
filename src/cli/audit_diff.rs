@@ -316,31 +316,6 @@ impl MetricNumber for i64 {
     }
 }
 
-macro_rules! metric_value {
-    ($value:expr, $order:expr) => {
-        match $order {
-            AuditDiffOrder::Priority => $value.priority.into_f64(),
-            AuditDiffOrder::Complexity => $value.cyclomatic.into_f64(),
-            AuditDiffOrder::Sloc => $value.sloc.into_f64(),
-            AuditDiffOrder::Loc => $value.loc.into_f64(),
-            AuditDiffOrder::BlastRadius => $value.transitive_fan_in.into_f64(),
-            AuditDiffOrder::TransitiveFanOut => $value.transitive_fan_out.into_f64(),
-            AuditDiffOrder::FanIn => $value.fan_in.into_f64(),
-            AuditDiffOrder::FanOut => $value.fan_out.into_f64(),
-            AuditDiffOrder::CallFanIn => $value.call_fan_in.into_f64(),
-            AuditDiffOrder::CallFanOut => $value.call_fan_out.into_f64(),
-            AuditDiffOrder::DataFanIn => $value.data_fan_in.into_f64(),
-            AuditDiffOrder::DataFanOut => $value.data_fan_out.into_f64(),
-            AuditDiffOrder::Ifc => $value.ifc.into_f64(),
-            AuditDiffOrder::Betweenness => $value.betweenness.into_f64(),
-            AuditDiffOrder::Hotspot => $value.hotspot.into_f64(),
-            AuditDiffOrder::DelegationOverhead => $value.delegation_overhead.into_f64(),
-            AuditDiffOrder::Params => $value.params.into_f64(),
-            AuditDiffOrder::Name => 0.0,
-        }
-    };
-}
-
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct MetricSet {
@@ -397,7 +372,26 @@ impl MetricSet {
     }
 
     fn value(&self, order: AuditDiffOrder) -> f64 {
-        metric_value!(self, order)
+        match order {
+            AuditDiffOrder::Priority => self.priority.into_f64(),
+            AuditDiffOrder::Complexity => self.cyclomatic.into_f64(),
+            AuditDiffOrder::Sloc => self.sloc.into_f64(),
+            AuditDiffOrder::Loc => self.loc.into_f64(),
+            AuditDiffOrder::BlastRadius => self.transitive_fan_in.into_f64(),
+            AuditDiffOrder::TransitiveFanOut => self.transitive_fan_out.into_f64(),
+            AuditDiffOrder::FanIn => self.fan_in.into_f64(),
+            AuditDiffOrder::FanOut => self.fan_out.into_f64(),
+            AuditDiffOrder::CallFanIn => self.call_fan_in.into_f64(),
+            AuditDiffOrder::CallFanOut => self.call_fan_out.into_f64(),
+            AuditDiffOrder::DataFanIn => self.data_fan_in.into_f64(),
+            AuditDiffOrder::DataFanOut => self.data_fan_out.into_f64(),
+            AuditDiffOrder::Ifc => self.ifc.into_f64(),
+            AuditDiffOrder::Betweenness => self.betweenness.into_f64(),
+            AuditDiffOrder::Hotspot => self.hotspot.into_f64(),
+            AuditDiffOrder::DelegationOverhead => self.delegation_overhead.into_f64(),
+            AuditDiffOrder::Params => self.params.into_f64(),
+            AuditDiffOrder::Name => 0.0,
+        }
     }
 }
 
@@ -454,7 +448,26 @@ impl MetricDelta {
     }
 
     fn value(&self, order: AuditDiffOrder) -> f64 {
-        metric_value!(self, order)
+        match order {
+            AuditDiffOrder::Priority => self.priority.into_f64(),
+            AuditDiffOrder::Complexity => self.cyclomatic.into_f64(),
+            AuditDiffOrder::Sloc => self.sloc.into_f64(),
+            AuditDiffOrder::Loc => self.loc.into_f64(),
+            AuditDiffOrder::BlastRadius => self.transitive_fan_in.into_f64(),
+            AuditDiffOrder::TransitiveFanOut => self.transitive_fan_out.into_f64(),
+            AuditDiffOrder::FanIn => self.fan_in.into_f64(),
+            AuditDiffOrder::FanOut => self.fan_out.into_f64(),
+            AuditDiffOrder::CallFanIn => self.call_fan_in.into_f64(),
+            AuditDiffOrder::CallFanOut => self.call_fan_out.into_f64(),
+            AuditDiffOrder::DataFanIn => self.data_fan_in.into_f64(),
+            AuditDiffOrder::DataFanOut => self.data_fan_out.into_f64(),
+            AuditDiffOrder::Ifc => self.ifc.into_f64(),
+            AuditDiffOrder::Betweenness => self.betweenness.into_f64(),
+            AuditDiffOrder::Hotspot => self.hotspot.into_f64(),
+            AuditDiffOrder::DelegationOverhead => self.delegation_overhead.into_f64(),
+            AuditDiffOrder::Params => self.params.into_f64(),
+            AuditDiffOrder::Name => 0.0,
+        }
     }
 
     fn has_meaningful_change(&self) -> bool {
@@ -878,33 +891,27 @@ fn status_rank(status: DiffStatus) -> u8 {
     }
 }
 
-macro_rules! diff_order_label {
-    ($order:expr) => {
-        match $order {
-            AuditDiffOrder::Priority => "priority",
-            AuditDiffOrder::Complexity => "cyclomatic",
-            AuditDiffOrder::Sloc => "sloc",
-            AuditDiffOrder::Loc => "loc",
-            AuditDiffOrder::BlastRadius => "transitive-in",
-            AuditDiffOrder::TransitiveFanOut => "transitive-out",
-            AuditDiffOrder::FanIn => "fan-in",
-            AuditDiffOrder::FanOut => "fan-out",
-            AuditDiffOrder::CallFanIn => "call-fan-in",
-            AuditDiffOrder::CallFanOut => "call-fan-out",
-            AuditDiffOrder::DataFanIn => "data-fan-in",
-            AuditDiffOrder::DataFanOut => "data-fan-out",
-            AuditDiffOrder::Ifc => "ifc",
-            AuditDiffOrder::Betweenness => "betweenness",
-            AuditDiffOrder::Hotspot => "hotspot",
-            AuditDiffOrder::DelegationOverhead => "delegation-overhead",
-            AuditDiffOrder::Params => "params",
-            AuditDiffOrder::Name => "name",
-        }
-    };
-}
-
 fn order_label(order: AuditDiffOrder) -> &'static str {
-    diff_order_label!(order)
+    match order {
+        AuditDiffOrder::Priority => "priority",
+        AuditDiffOrder::Complexity => "cyclomatic",
+        AuditDiffOrder::Sloc => "sloc",
+        AuditDiffOrder::Loc => "loc",
+        AuditDiffOrder::BlastRadius => "transitive-in",
+        AuditDiffOrder::TransitiveFanOut => "transitive-out",
+        AuditDiffOrder::FanIn => "fan-in",
+        AuditDiffOrder::FanOut => "fan-out",
+        AuditDiffOrder::CallFanIn => "call-fan-in",
+        AuditDiffOrder::CallFanOut => "call-fan-out",
+        AuditDiffOrder::DataFanIn => "data-fan-in",
+        AuditDiffOrder::DataFanOut => "data-fan-out",
+        AuditDiffOrder::Ifc => "ifc",
+        AuditDiffOrder::Betweenness => "betweenness",
+        AuditDiffOrder::Hotspot => "hotspot",
+        AuditDiffOrder::DelegationOverhead => "delegation-overhead",
+        AuditDiffOrder::Params => "params",
+        AuditDiffOrder::Name => "name",
+    }
 }
 
 fn int_summary(old: i64, new: i64) -> Value {

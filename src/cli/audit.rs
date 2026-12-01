@@ -509,9 +509,9 @@ async fn overview(common: AuditCommon) -> Result<()> {
     Ok(())
 }
 
-macro_rules! audit_order_label {
-    ($order:expr) => {
-        match $order {
+impl AuditOrder {
+    pub(super) fn label(self) -> &'static str {
+        match self {
             AuditOrder::Hotspot => "hotspot",
             AuditOrder::DelegationOverhead => "delegation-overhead",
             AuditOrder::Priority => "priority",
@@ -530,40 +530,28 @@ macro_rules! audit_order_label {
             AuditOrder::Sloc => "sloc",
             AuditOrder::Params => "params",
         }
-    };
-}
-
-macro_rules! audit_order_value {
-    ($order:expr, $node:expr) => {
-        match $order {
-            AuditOrder::Hotspot => $node.metrics.hotspot,
-            AuditOrder::DelegationOverhead => $node.metrics.delegation_overhead,
-            AuditOrder::Priority => $node.metrics.refactor_priority,
-            AuditOrder::Complexity => $node.cyclomatic as f64,
-            AuditOrder::BlastRadius => $node.metrics.transitive_fan_in as f64,
-            AuditOrder::TransitiveFanOut => $node.metrics.transitive_fan_out as f64,
-            AuditOrder::FanIn => $node.metrics.fan_in as f64,
-            AuditOrder::FanOut => $node.metrics.fan_out as f64,
-            AuditOrder::CallFanIn => $node.metrics.call_fan_in as f64,
-            AuditOrder::CallFanOut => $node.metrics.call_fan_out as f64,
-            AuditOrder::DataFanIn => $node.metrics.data_fan_in as f64,
-            AuditOrder::DataFanOut => $node.metrics.data_fan_out as f64,
-            AuditOrder::Ifc => $node.metrics.ifc,
-            AuditOrder::Betweenness => $node.metrics.betweenness,
-            AuditOrder::Loc => $node.loc as f64,
-            AuditOrder::Sloc => $node.sloc as f64,
-            AuditOrder::Params => $node.params as f64,
-        }
-    };
-}
-
-impl AuditOrder {
-    pub(super) fn label(self) -> &'static str {
-        audit_order_label!(self)
     }
 
     pub(super) fn value(self, node: &GraphNode) -> f64 {
-        audit_order_value!(self, node)
+        match self {
+            AuditOrder::Hotspot => node.metrics.hotspot,
+            AuditOrder::DelegationOverhead => node.metrics.delegation_overhead,
+            AuditOrder::Priority => node.metrics.refactor_priority,
+            AuditOrder::Complexity => node.cyclomatic as f64,
+            AuditOrder::BlastRadius => node.metrics.transitive_fan_in as f64,
+            AuditOrder::TransitiveFanOut => node.metrics.transitive_fan_out as f64,
+            AuditOrder::FanIn => node.metrics.fan_in as f64,
+            AuditOrder::FanOut => node.metrics.fan_out as f64,
+            AuditOrder::CallFanIn => node.metrics.call_fan_in as f64,
+            AuditOrder::CallFanOut => node.metrics.call_fan_out as f64,
+            AuditOrder::DataFanIn => node.metrics.data_fan_in as f64,
+            AuditOrder::DataFanOut => node.metrics.data_fan_out as f64,
+            AuditOrder::Ifc => node.metrics.ifc,
+            AuditOrder::Betweenness => node.metrics.betweenness,
+            AuditOrder::Loc => node.loc as f64,
+            AuditOrder::Sloc => node.sloc as f64,
+            AuditOrder::Params => node.params as f64,
+        }
     }
 }
 
