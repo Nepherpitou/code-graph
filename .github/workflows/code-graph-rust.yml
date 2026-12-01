@@ -15,28 +15,19 @@ jobs:
   report:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      CG: ./vendor/code-graph
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Verify vendored binary
-        run: |
-          test -x "$CG" || {
-            echo "vendor/code-graph is missing or not executable. Rebuild it on a baseline CPU:" >&2
-            echo "  docker run --rm -v \"\$PWD\":/src -w /src -v /tmp/cg-target:/tmp/cg-target -e CARGO_TARGET_DIR=/tmp/cg-target docker.io/library/rust:1-alpine cargo build --profile dist --locked --target x86_64-unknown-linux-musl" >&2
-            exit 1
-          }
-          (cd vendor && sha256sum -c code-graph.sha256)
-          ldd "$CG" 2>&1 | grep -Eq 'statically linked|not a dynamic executable' \
-            || { echo 'vendor/code-graph is not statically linked' >&2; exit 1; }
-          "$CG" --version
-
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rust-analyzer
+
+      - name: Build analyzer
+        run: |
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/target"
+          cargo build --release --locked
 
       - name: Baseline worktree and changed files
         run: |
@@ -50,15 +41,11 @@ jobs:
           (cd "$TMP/base" && cargo fetch --locked)
           cargo fetch --locked
 
-      - name: Warm dependencies
-        run: |
-          export CARGO_TARGET_DIR="$RUNNER_TEMP/target"
-          cargo check --locked
-
       - name: Analyze baseline and head
         run: |
           TMP="$RUNNER_TEMP"
           DB="$RUNNER_TEMP/cg.db"
+          CG="$TMP/target/release/code-graph"
           export CARGO_TARGET_DIR="$RUNNER_TEMP/target"
           "$CG" analyze "$TMP/base" --lang rust --exclude fixtures --db "$DB" --quiet \
             -o "$TMP/base.graph.json"
@@ -73,6 +60,7 @@ jobs:
         run: |
           TMP="$RUNNER_TEMP"
           DB="$TMP/cg.db"
+          CG="$TMP/target/release/code-graph"
           V="$TMP/views"
           mkdir -p "$V"
           : > "$V/warnings.log"
@@ -84,6 +72,8 @@ jobs:
             run_view dependencies.json dependencies --limit 6
             run_view callers.json callers --limit 8
             run_view affected.json affected --limit 8
+            run_view reach.json reach --limit 6
+            run_view fan.json fan-in --limit 6
             run_view similar.json similar --limit 8
             run_view areas.json areas --limit 6
             run_view filtered.json filtered-edges
